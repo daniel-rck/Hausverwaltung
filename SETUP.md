@@ -8,7 +8,7 @@ Free-Tier nutzbar, keine Kreditkarte nötig.
 | **Workers** | `hausverwaltung` | — | Hostet die SPA + das `/api/*`-Backend | 100k Requests/Tag |
 | **Static Assets** | *(automatisch)* | `ASSETS` | Liefert die SPA (HTML/JS/CSS aus `dist/`) — Cloudflare hostet die Build-Artefakte direkt am Edge, ohne dass jeder Request den Worker durchläuft | inklusive im Workers-Plan |
 | **R2** | `hausverwaltung-sync` | `SYNC_BUCKET` | Verschlüsselte Sync-Datei (`objects/<id>/data.json`) | 10 GB, 1M Class-A + 10M Class-B Ops/Monat |
-| **KV** | `hausverwaltung-pairing` | `PAIR_KV` | OTP-Pairing-Tickets (TTL 5 min) + Rate-Limit-Counter | 100k Reads/Tag, 1k Writes/Tag |
+| **KV** | `hausverwaltung-pairing` | `PAIR_KV` | Pairing-Tickets (TTL 5 min) + Rate-Limit-Counter | 100k Reads/Tag, 1k Writes/Tag |
 
 Die Resource-Namen sind frei wählbar (oben sind die empfohlenen Defaults
 mit `hausverwaltung-`-Prefix). Die Binding-Namen im Code (`SYNC_BUCKET`,
@@ -116,6 +116,18 @@ Wenn beides klappt: ✅ fertig.
 
 ---
 
+## Unverschlüsselte Altdaten im Bucket
+
+Bis zur Einführung der Ende-zu-Ende-Verschlüsselung lagen die Sync-Dateien als
+lesbares JSON in R2. Sobald ein Gerät mit der neuen Version synchronisiert,
+ersetzt es seine alte Datei durch einen Vermerk ohne Daten
+(`{"app":"hausverwaltung","moved":true,…}`). Dateien von Geräten, die den Sync
+vorher beendet haben oder nie wieder starten, bleiben liegen: Verschlüsselte
+Objekte beginnen mit den Bytes `HVE2`, Altdaten mit `{"version":1`. Letztere
+nach einer Übergangszeit im Dashboard unter **R2 → hausverwaltung-sync** löschen.
+
+---
+
 ## Troubleshooting
 
 ### `503 binding_missing:SYNC_BUCKET` oder `binding_missing:PAIR_KV`
@@ -141,7 +153,7 @@ Echter Runtime-Fehler. Die Message gibt den Hinweis:
 
 ### Pairing-Code wird abgelehnt
 
-OTP-TTL ist 5 Minuten. Wenn der Code zu lange offen liegt, wird er
+Der Code gilt 5 Minuten und nur einmal. Wenn der Code zu lange offen liegt, wird er
 verworfen. Auf Gerät A neuen Code generieren.
 
 ### Sync-Status bleibt auf „Synchronisiere…"

@@ -43,7 +43,8 @@ export function DatenschutzPage() {
               Bewegungsdaten (Mieter, Nebenkosten, Zähler, Finanzen etc.) werden ausschließlich
               lokal in deinem Browser in einer IndexedDB-Datenbank gespeichert. Diese Daten
               verlassen dein Gerät nur, wenn du den optionalen Geräte-Sync aktivierst (siehe
-              Abschnitt 3) oder Daten manuell exportierst.
+              Abschnitt 3), den optionalen Foto-Scan nutzt (siehe Abschnitt 5) oder Daten manuell
+              exportierst.
             </p>
             <p className="mt-2">
               Zusätzlich registriert die App einen Service Worker, der statische Programmdateien für
@@ -68,16 +69,24 @@ export function DatenschutzPage() {
                 Betriebs- und Angriffssicherheit).
               </li>
               <li>
-                <strong>Pairing-Codes (Cloudflare KV):</strong> Beim Koppeln eines neuen Geräts wird
-                ein 6-stelliger Einmal-Code zusammen mit clientseitig verschlüsseltem
-                Schlüsselmaterial für maximal 5 Minuten in Cloudflare KV gespeichert und nach Abruf
-                bzw. Ablauf gelöscht.
+                <strong>Kopplung neuer Geräte (Cloudflare KV):</strong> Beim Koppeln wird der
+                Schlüssel deines Sync-Speichers für maximal 5 Minuten in Cloudflare KV
+                zwischengespeichert. Er ist mit dem angezeigten Code verschlüsselt, den der Server
+                nicht erhält, und wird nach Abruf bzw. Ablauf gelöscht.
               </li>
               <li>
                 <strong>Synchronisierte Nutzdaten (Cloudflare R2):</strong> Deine Verwaltungsdaten
-                werden vor der Übertragung in deinem Browser Ende-zu-Ende verschlüsselt (AES-GCM).
-                Cloudflare speichert ausschließlich den verschlüsselten Datenblob; der Schlüssel
-                verlässt deine Geräte nicht.
+                werden vor der Übertragung in deinem Browser Ende-zu-Ende verschlüsselt
+                (AES-256-GCM). Den Schlüssel haben nur deine verknüpften Geräte; der Betreiber und
+                Cloudflare können die Inhalte nicht lesen. Größe und Zeitpunkt der Übertragungen
+                bleiben sichtbar.
+              </li>
+              <li>
+                <strong>Sync-Daten aus früheren Versionen:</strong> Frühere Versionen dieser App
+                haben die Sync-Daten unverschlüsselt gespeichert. Sie werden durch einen leeren
+                Vermerk ersetzt, sobald eines deiner Geräte mit der aktuellen Version
+                synchronisiert. Hast du den Sync schon vorher beendet, kannst du die Löschung per
+                E-Mail anfragen.
               </li>
             </ul>
             <p className="mt-2">
@@ -97,12 +106,13 @@ export function DatenschutzPage() {
           </section>
 
           <section>
-            <h3 className="font-semibold mb-2">5. Google Fonts</h3>
+            <h3 className="font-semibold mb-2">5. Optionaler Foto-Scan mit Google Gemini</h3>
             <p>
-              Die App lädt Schriftarten von Google Fonts (Google Ireland Limited, Gordon House,
-              Barrow Street, Dublin 4, Irland). Beim ersten Aufruf wird deine IP-Adresse an Google
-              übertragen; danach werden die Schriftarten lokal im Browser gecached. Rechtsgrundlage:
-              Art. 6 Abs. 1 lit. f DSGVO (einheitliche Darstellung).
+              Wenn du in den Einstellungen einen eigenen Gemini-API-Key hinterlegst und Fotos einer
+              Messdienst-Abrechnung auswerten lässt, sendet dein Browser diese Fotos direkt an die
+              Gemini-API von Google. Die Fotos können Mieternamen enthalten; im kostenlosen Tarif
+              kann Google sie zum Training verwenden. Ohne eigenen Key findet keine Übertragung an
+              Google statt.
             </p>
           </section>
 

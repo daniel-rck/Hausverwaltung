@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
+import {
+  formatPairingCode,
+  normalizePairingCode,
+  PAIRING_CODE_LENGTH,
+} from "../../sync/pair-crypto";
 import { syncService } from "../../sync/service";
 import { useSyncStatus } from "../../sync/useSyncStatus";
 import { Card } from "../shared/Card";
 import { Button } from "../ui/Button";
+import { Callout } from "../ui/Callout";
 import { Checkbox } from "../ui/Checkbox";
 import { useConfirm } from "../ui/ConfirmProvider";
 import { FormField } from "../ui/FormField";
@@ -38,20 +44,20 @@ function formatCountdown(msRemaining: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-type Mode = "idle" | "showing-otp" | "entering-otp";
+type Mode = "idle" | "showing-code" | "entering-code";
 
 export function SyncSettings() {
   const state = useSyncStatus();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [mode, setMode] = useState<Mode>("idle");
-  const [pairing, setPairing] = useState<{ otp: string; expiresAt: number } | null>(null);
+  const [pairing, setPairing] = useState<{ code: string; expiresAt: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const [otpInput, setOtpInput] = useState("");
+  const [codeInput, setCodeInput] = useState("");
   const confirm = useConfirm();
 
-  // While a pairing OTP is active: tick `now` every second for the countdown,
-  // and schedule a one-shot timer to auto-clear exactly when the OTP expires.
+  // While a pairing code is active: tick `now` every second for the countdown,
+  // and schedule a one-shot timer to auto-clear exactly when the code expires.
   useEffect(() => {
     if (!pairing) return;
     const tick = setInterval(() => setNow(Date.now()), 1000);
@@ -125,7 +131,7 @@ export function SyncSettings() {
     try {
       const ticket = await syncService.createPairing();
       setPairing(ticket);
-      setMode("showing-otp");
+      setMode("showing-code");
     } catch (err) {
       setMessage({
         type: "error",
@@ -145,8 +151,8 @@ export function SyncSettings() {
     setMessage(null);
     setBusy(true);
     try {
-      await syncService.claimPairing(otpInput);
-      setOtpInput("");
+      await syncService.claimPairing(codeInput);
+      setCodeInput("");
       setMode("idle");
       setMessage({ type: "success", text: "Mit anderem Gerät verknüpft." });
     } catch (err) {
@@ -160,54 +166,70 @@ export function SyncSettings() {
   };
 
   const enabled = state.status !== "disconnected";
+  const codeComplete = normalizePairingCode(codeInput).length === PAIRING_CODE_LENGTH;
 
   return (
     <Card title="Multi-Device-Sync">
       <p className="text-sm text-fg-muted mb-4">
-        Daten zwischen mehreren Geräten synchronisieren — verschlüsselt über deinen privaten
-        Sync-Speicher. Kein Konto, keine E-Mail.
+        Daten zwischen mehreren Geräten synchronisieren. Kein Konto, keine E-Mail. Die Daten werden
+        auf deinem Gerät verschlüsselt; den Schlüssel haben nur deine verknüpften Geräte.
       </p>
+
+      {!enabled && state.needsPairing && (
+        <Callout variant="warning" title="Dieses Gerät bitte neu verknüpfen" className="mb-4">
+          Der Sync ist jetzt Ende-zu-Ende verschlüsselt, und ein anderes Gerät hat ihn umgestellt.
+          Tippe dort auf „Weiteres Gerät verknüpfen“ und gib den Code hier ein. Deine Daten auf
+          diesem Gerät bleiben erhalten und werden zusammengeführt.
+        </Callout>
+      )}
 
       {!enabled && mode === "idle" && (
         <div className="space-y-2">
-          <Button variant="primary" fullWidth onClick={() => void handleEnable()} loading={busy}>
+          <Button
+            variant={state.needsPairing ? "secondary" : "primary"}
+            fullWidth
+            onClick={() => void handleEnable()}
+            loading={busy}
+          >
             {busy ? "Aktiviere…" : "Sync aktivieren"}
           </Button>
           <Button
-            variant="secondary"
+            variant={state.needsPairing ? "primary" : "secondary"}
             fullWidth
-            onClick={() => setMode("entering-otp")}
+            onClick={() => setMode("entering-code")}
             disabled={busy}
           >
             Mit anderem Gerät verknüpfen
           </Button>
           <p className="text-xs text-fg-muted mt-2">
             Beim Aktivieren wird dieses Gerät zum Sync-Owner. Weitere Geräte verknüpfst du
-            anschließend über einen 6-stelligen Code.
+            anschließend über einen Code.
           </p>
         </div>
       )}
 
-      {!enabled && mode === "entering-otp" && (
+      {!enabled && mode === "entering-code" && (
         <form
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (otpInput.length === 6) void handleClaim();
+            if (codeComplete) void handleClaim();
           }}
         >
           <FormField label="Code vom anderen Gerät eingeben">
             <Input
-              inputMode="numeric"
-              pattern="[0-9]*"
-              autoComplete="one-time-code"
-              // oxlint-disable-next-line jsx-a11y/no-autofocus -- the OTP field appears only after the user chose to pair; it is the step's only input
+              autoComplete="off"
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              // oxlint-disable-next-line jsx-a11y/no-autofocus -- the code field appears only after the user chose to pair; it is the step's only input
               autoFocus
-              maxLength={6}
-              value={otpInput}
-              onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder="123456"
-              className="h-14! text-center text-2xl! font-mono tracking-widest"
+              value={codeInput}
+              onChange={(e) =>
+                setCodeInput(formatPairingCode(normalizePairingCode(e.target.value)))
+              }
+              placeholder="XXXX-XXXX-XXXX-XXXX"
+              className="h-14! text-center text-lg! font-mono tracking-wider"
             />
           </FormField>
           <div className="flex gap-2">
@@ -216,7 +238,7 @@ export function SyncSettings() {
               variant="primary"
               className="flex-1"
               loading={busy}
-              disabled={otpInput.length !== 6}
+              disabled={!codeComplete}
             >
               {busy ? "Verknüpfe…" : "Verknüpfen"}
             </Button>
@@ -225,7 +247,7 @@ export function SyncSettings() {
               className="flex-1"
               onClick={() => {
                 setMode("idle");
-                setOtpInput("");
+                setCodeInput("");
               }}
               disabled={busy}
             >
@@ -235,19 +257,20 @@ export function SyncSettings() {
         </form>
       )}
 
-      {enabled && mode === "showing-otp" && pairing && (
+      {enabled && mode === "showing-code" && pairing && (
         <div className="space-y-3">
           <div className="text-sm text-fg">
             Code am anderen Gerät eingeben (gültig {formatCountdown(pairing.expiresAt - now)}):
           </div>
-          <div className="text-4xl sm:text-5xl text-center font-mono font-semibold tracking-[0.2em] py-6 bg-surface-muted/60 rounded-lg text-fg border border-border">
-            {pairing.otp.slice(0, 3)} {pairing.otp.slice(3)}
+          <div className="text-xl sm:text-3xl text-center font-mono font-semibold tracking-wider whitespace-nowrap py-6 bg-surface-muted/60 rounded-lg text-fg border border-border select-all">
+            {formatPairingCode(pairing.code)}
           </div>
           <Button variant="secondary" fullWidth onClick={handleCancelPairing}>
             Abbrechen
           </Button>
           <p className="text-xs text-fg-muted">
-            Der Code kann nur einmal verwendet werden und läuft nach 5 Minuten ab.
+            Der Code kann nur einmal verwendet werden und läuft nach 5 Minuten ab. Er enthält den
+            Schlüssel zu deinen Daten: Gib ihn nur auf deinen eigenen Geräten ein.
           </p>
         </div>
       )}

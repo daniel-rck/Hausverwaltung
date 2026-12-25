@@ -1,67 +1,92 @@
 /**
- * Pairing crypto: client-side wrap/unwrap of the sync-secret using HKDF-SHA256
- * over the OTP, then AES-GCM with a random IV. The Worker only relays the
- * ciphertext; the OTP never leaves the device A → user → device B channel.
+ * Pairing crypto: hands the sync root secret to another device without the
+ * server being able to read it.
  *
- * Justification: OTP entropy alone (~20 bits) is too weak against offline
- * brute-force; mitigations are KV-TTL 300s, one-shot delete on claim, and
- * server-side rate-limiting on /pair/claim. The encryption ensures the
- * Worker operator cannot recover the secret from KV dumps or logs.
+ * The user carries a 16-character code (80 random bits) from device A to
+ * device B. Two values are derived from it with HKDF-SHA256: the ticket, under
+ * which the Worker stores the wrapped secret for 5 minutes, and the AES-GCM
+ * key that wraps it. The code itself is never sent. 80 bits keep the ticket
+ * from being turned back into the code by trying all codes, which the 6-digit
+ * code of the first version allowed.
  */
 
-const HKDF_INFO = new TextEncoder().encode("hv-pair-v1");
+import { crockfordBase32, randomBytes, utf8Bytes } from "./sync-crypto";
 
-export interface WrappedPayload {
-  otp: string;
+export const PAIRING_CODE_LENGTH = 16;
+
+export interface ClaimedPayload {
   wrappedSecret: string; // base64
   iv: string; // base64
   salt: string; // base64
   nonce: string; // base64
 }
 
-export interface ClaimedPayload {
-  wrappedSecret: string;
-  iv: string;
-  salt: string;
-  nonce: string;
+export interface WrappedPayload extends ClaimedPayload {
+  ticket: string;
 }
 
-function randomBytes(n: number): Uint8Array<ArrayBuffer> {
-  const arr = new Uint8Array(new ArrayBuffer(n));
-  crypto.getRandomValues(arr);
-  return arr;
+export function generatePairingCode(): string {
+  return crockfordBase32(randomBytes(PAIRING_CODE_LENGTH * (5 / 8)));
 }
 
-function utf8Bytes(s: string): Uint8Array<ArrayBuffer> {
-  const src = new TextEncoder().encode(s);
-  const out = new Uint8Array(new ArrayBuffer(src.byteLength));
-  out.set(src);
-  return out;
+/** Accepts any spacing and case, and the letters Crockford base32 leaves out. */
+export function normalizePairingCode(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/o/g, "0")
+    .replace(/[il]/g, "1")
+    .replace(/[^0-9a-hjkmnp-tv-z]/g, "")
+    .slice(0, PAIRING_CODE_LENGTH);
 }
 
-async function deriveKey(otp: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
-  const ikm = await crypto.subtle.importKey("raw", utf8Bytes(otp), "HKDF", false, ["deriveKey"]);
+export function formatPairingCode(code: string): string {
+  return (code.toUpperCase().match(/.{1,4}/g) ?? []).join("-");
+}
+
+async function importCode(code: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey("raw", utf8Bytes(code), "HKDF", false, [
+    "deriveBits",
+    "deriveKey",
+  ]);
+}
+
+export async function derivePairingTicket(code: string): Promise<string> {
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      // Device B knows only the code when it asks for the ticket, so no salt.
+      salt: new Uint8Array(0),
+      info: utf8Bytes("hv-pair-v2:ticket"),
+    },
+    await importCode(code),
+    128,
+  );
+  return crockfordBase32(new Uint8Array(bits));
+}
+
+async function deriveKey(code: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
   return crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt, info: HKDF_INFO },
-    ikm,
+    { name: "HKDF", hash: "SHA-256", salt, info: utf8Bytes("hv-pair-v2:key") },
+    await importCode(code),
     { name: "AES-GCM", length: 256 },
     false,
     ["encrypt", "decrypt"],
   );
 }
 
-export async function wrapSecretForPairing(secret: string, otp: string): Promise<WrappedPayload> {
+export async function wrapSecretForPairing(secret: string, code: string): Promise<WrappedPayload> {
   const salt = randomBytes(16);
   const iv = randomBytes(12);
   const nonce = randomBytes(8);
-  const key = await deriveKey(otp, salt);
+  const key = await deriveKey(code, salt);
   const ciphertext = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv, additionalData: nonce },
     key,
     utf8Bytes(secret),
   );
   return {
-    otp,
+    ticket: await derivePairingTicket(code),
     wrappedSecret: base64Encode(new Uint8Array(ciphertext)),
     iv: base64Encode(iv),
     salt: base64Encode(salt),
@@ -70,31 +95,28 @@ export async function wrapSecretForPairing(secret: string, otp: string): Promise
 }
 
 export async function unwrapSecretFromPairing(
-  otp: string,
+  code: string,
   payload: ClaimedPayload,
 ): Promise<string> {
-  const salt = base64Decode(payload.salt);
-  const iv = base64Decode(payload.iv);
-  const nonce = base64Decode(payload.nonce);
-  const ciphertext = base64Decode(payload.wrappedSecret);
-  const key = await deriveKey(otp, salt);
+  const key = await deriveKey(code, base64Decode(payload.salt));
   const plaintext = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv, additionalData: nonce },
+    {
+      name: "AES-GCM",
+      iv: base64Decode(payload.iv),
+      additionalData: base64Decode(payload.nonce),
+    },
     key,
-    ciphertext,
+    base64Decode(payload.wrappedSecret),
   );
   return new TextDecoder().decode(plaintext);
 }
 
 function base64Encode(bytes: Uint8Array): string {
   let s = "";
-  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i] ?? 0);
+  for (const byte of bytes) s += String.fromCharCode(byte);
   return btoa(s);
 }
 
 function base64Decode(s: string): Uint8Array<ArrayBuffer> {
-  const bin = atob(s);
-  const out = new Uint8Array(new ArrayBuffer(bin.length));
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 }

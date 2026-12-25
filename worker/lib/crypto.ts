@@ -50,19 +50,7 @@ export function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/**
- * 6-digit numeric OTP, zero-padded. Uses crypto.getRandomValues with
- * rejection sampling for uniform distribution over 0..999999.
- */
-export function randomOtp(): string {
-  const max = 1_000_000;
-  const limit = Math.floor(0xffffffff / max) * max;
-  const buf = new Uint32Array(1);
-  while (true) {
-    crypto.getRandomValues(buf);
-    const value = buf[0] ?? 0;
-    if (value < limit) {
-      return (value % max).toString().padStart(6, "0");
-    }
-  }
+/** Pairing ticket: 128 bits as Crockford base32, derived from the code by the client. */
+export function isTicket(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-hjkmnp-tv-z]{26}$/.test(value);
 }

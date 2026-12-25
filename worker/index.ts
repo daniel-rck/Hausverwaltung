@@ -1,6 +1,6 @@
 /**
  * Cloudflare Worker entry point. The owned `worker/base.ts` routes `/api/*` to
- * `handleApi` (the sync backend: OTP pairing + R2 snapshots), answers
+ * `handleApi` (the sync backend: code pairing + R2 snapshots), answers
  * `/healthz`, 404s stale `/assets/*` and serves everything else from the static
  * assets binding (SPA mode in wrangler.toml).
  */

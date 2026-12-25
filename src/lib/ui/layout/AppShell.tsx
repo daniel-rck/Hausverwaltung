@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { useKeyboardShortcuts } from "../../hooks/useKeyboardShortcuts";
 import { InstallButton } from "../InstallButton";
+import { SyncPairingNotice } from "../sync/SyncPairingNotice";
 import { SyncStatusBadge } from "../sync/SyncStatusBadge";
 import { ThemeToggle } from "../ThemeToggle";
 import { IconButton } from "../ui/IconButton";
@@ -69,6 +70,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           tabIndex={-1}
           className="flex-1 p-3 md:p-5 pb-24 md:pb-5 overflow-x-hidden focus:outline-hidden"
         >
+          <SyncPairingNotice />
           {children}
         </main>
       </div>

@@ -41,10 +41,10 @@ Nach Veröffentlichung des Fixes wird die Lücke im
 
 **In-Scope:**
 
-- Sync-Backend (`worker/`): Verschlüsselung, OTP-Pairing, Rate-Limiting,
+- Sync-Backend (`worker/`): Pairing, Rate-Limiting,
   Authentifizierung von `/api/*`-Endpoints
 - Client-seitige Daten-Integrität (Dexie-Schema, Cascade-Deletes, Import/Export)
-- Crypto-Pfade in `src/sync/` (HKDF, AES-GCM, Key-Ableitung)
+- Crypto-Pfade in `src/lib/sync/` (HKDF, AES-GCM, Key-Ableitung)
 - XSS / Injection in der SPA (`src/`)
 - Information Disclosure über R2-Bucket-Schlüssel oder KV-Keys
 
@@ -61,13 +61,23 @@ Nach Veröffentlichung des Fixes wird die Lücke im
 
 ## Sicherheits-Design (Kurzfassung)
 
-- **Sync-Geheimnis** wird **clientseitig** generiert (Crypto-strong Random)
-  und nie im Klartext ans Backend gesendet.
-- **Object-ID** im R2-Bucket = `sha256(secret).slice(0,16)` (Crockford-Base32)
-  — keine User-Tabelle im Worker, keine Account-Daten.
-- **Pairing-OTP**: 6-stelliger Code, 5 min TTL in Cloudflare KV. Während der
-  Übertragung wird das Sync-Geheimnis mit einem aus dem OTP abgeleiteten Key
-  (HKDF-SHA256) AES-GCM-verschlüsselt — der Worker relayed nur Chiffretext.
+- **Ende-zu-Ende-Verschlüsselung**: Alle Geräte eines Verbunds teilen ein
+  zufälliges 256-Bit-Geheimnis, das sie nie unverschlüsselt verlässt. Daraus
+  leitet HKDF-SHA256 zwei unabhängige Werte ab: das Auth-Token (geht als
+  Bearer-Token an den Worker) und den Datenschlüssel (AES-256-GCM, bleibt auf
+  den Geräten). Klartext vom Server lehnt der Client ab.
+- **Object-ID** im R2-Bucket = die ersten 16 Bytes von `sha256(Auth-Token)`
+  (Crockford-Base32) — keine User-Tabelle im Worker, keine Account-Daten.
+- **Pairing**: 16-stelliger Code (80 Bit), 5 min TTL in Cloudflare KV. Der
+  Worker bekommt nur ein daraus abgeleitetes Ticket und das mit dem Code
+  verschlüsselte Geheimnis, nie den Code.
+- **Was der Server trotzdem sieht**: IP-Adressen, Zeitpunkte und Größe der
+  Uploads. Er kann Daten löschen oder einen älteren Stand ausliefern. Und wer
+  die App ausliefert, könnte ihren Code ändern: Der Schutz gilt für die
+  gespeicherten Daten, nicht gegen eine manipulierte App.
+- **Umzug von der unverschlüsselten ersten Version**: Das alte Geheimnis kannte
+  der Server, daher wird nichts davon abgeleitet. Das erste Gerät legt ein neues
+  an und überschreibt die alte Datei; weitere Geräte müssen neu gekoppelt werden.
 - **Konflikt-Schutz**: R2-`ETag` mit `If-Match` (Upload) und `If-None-Match`
   (Download) — paralleler Edit liefert 412 und wird client-seitig gemerged.
 - **Rate-Limits**: KV-basierte Token-Buckets pro IP (5 `pair/create`/min,

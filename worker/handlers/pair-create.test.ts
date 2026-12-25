@@ -2,7 +2,7 @@ import { reset, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 
 const VALID_BODY = {
-  otp: "123456",
+  ticket: "0123456789abcdefghjkmnpqrs",
   wrappedSecret: btoa("a".repeat(48)),
   iv: btoa("b".repeat(12)),
   salt: btoa("c".repeat(16)),
@@ -30,17 +30,17 @@ describe("POST /api/pair/create", () => {
     expect(body.expiresAt).toBeLessThan(before + 310_000);
   });
 
-  it("rejects 409 when the same OTP is reused while the slot is still alive", async () => {
+  it("rejects 409 when the same ticket is reused while the slot is still alive", async () => {
     const first = await postCreate(VALID_BODY);
     expect(first.status).toBe(200);
     const second = await postCreate(VALID_BODY);
     expect(second.status).toBe(409);
     const body = (await second.json()) as { error: string };
-    expect(body.error).toBe("otp_collision");
+    expect(body.error).toBe("ticket_collision");
   });
 
-  it("rejects 400 for a non-6-digit OTP", async () => {
-    const res = await postCreate({ ...VALID_BODY, otp: "12345" });
+  it("rejects 400 for a malformed ticket", async () => {
+    const res = await postCreate({ ...VALID_BODY, ticket: "123456" });
     expect(res.status).toBe(400);
   });
 
@@ -76,11 +76,11 @@ describe("POST /api/pair/create", () => {
   });
 
   it("rate-limits after 5 requests in the same minute", async () => {
-    // Vary the OTP each call so 409 doesn't mask the rate limit
+    // Vary the ticket each call so 409 doesn't mask the rate limit
     let lastStatus = 0;
     for (let i = 0; i < 6; i++) {
-      const otp = String(100000 + i);
-      const res = await postCreate({ ...VALID_BODY, otp });
+      const ticket = String(i).padStart(26, "0");
+      const res = await postCreate({ ...VALID_BODY, ticket });
       lastStatus = res.status;
     }
     expect(lastStatus).toBe(429);
