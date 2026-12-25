@@ -1,8 +1,8 @@
 # Claude-Code-Hinweise für Hausverwaltung
 
 Open-Source-Web-App für private Vermieter kleiner Mehrfamilienhäuser. Local-First
-(IndexedDB), optionaler Ende-zu-Ende-verschlüsselter Multi-Device-Sync über einen
-Cloudflare Worker (R2 + KV).
+(IndexedDB), optionaler Multi-Device-Sync über einen Cloudflare Worker (R2 + KV). Der
+Sync ist derzeit **nicht** Ende-zu-Ende-verschlüsselt, siehe „Offene Sicherheitspunkte“.
 
 ## Foundation: web-base
 
@@ -22,7 +22,7 @@ bun run lint        # oxlint + oxfmt --check
 bun run format      # oxfmt (formatiert)
 bun run typecheck   # tsc -b (App + Node + SW + Worker)
 bun run test        # Vitest (run, kein Watch)
-bun run build       # SPA + Worker-Dry-Run via CI
+bun run build       # SPA + PWA (Worker-Dry-Run/Deploy: Cloudflare Workers Builds)
 ```
 
 ## Konventionen (gemäß web-base)
@@ -37,7 +37,8 @@ bun run build       # SPA + Worker-Dry-Run via CI
   (lieber `unknown`), Non-Null-Assertions nur mit Begründung.
 - `type`-Deklarationen statt `interface`, außer Declaration-Merging nötig.
 - **Lokale Daten zuerst** via IndexedDB; `localStorage` nur für Settings.
-- **DSGVO by design**: clientseitige AES-GCM-Verschlüsselung für Sync.
+- **DSGVO by design**: Verwaltungsdaten bleiben lokal, solange der Nutzer den Sync
+  nicht einschaltet. Neue Datenflüsse nach außen gehören in `DatenschutzPage.tsx`.
 - **Deutsche UI, englischer Quellcode** (Bezeichner/Kommentare englisch).
 - **Design-Tokens statt Roh-Paletten**: `bg-surface`, `text-fg-muted`,
   `border-border`, `text-danger-fg`, `text-fg-on-accent` … aus
@@ -61,7 +62,8 @@ Routen: `src/lib/router.tsx` (`createHashRouter`, Pfade in `src/lib/routes.ts`),
 ist die Root-Layout-Route (`src/App.tsx`) mit `RouteError`, `RouteFallback` und `*` → `NotFound`.
 Cloudflare Worker (`worker/index.ts`) delegiert über web-bases `routeRequest` (`worker/base.ts`):
 `/api/*` an die Sync-Handler, `/healthz`, 404 für veraltete `/assets/*`, sonst die statischen
-Assets. Sync ist clientseitig verschlüsselt; Konflikte werden via R2-ETag (`If-Match`) aufgelöst.
+Assets. Der Sync-Snapshot geht als JSON über TLS an den Worker
+und liegt unverschlüsselt in R2; Konflikte werden via R2-ETag (`If-Match`) aufgelöst.
 
 > Migrationsstand auf web-base **0.6.0**: **Tooling/oxc ✓, Struktur (`src/lib`+`src/features`) ✓,
 > Storage→idb + `createDBOpener` ✓, PWA injectManifest + `registerAppShell()` +
@@ -73,7 +75,7 @@ Assets. Sync ist clientseitig verschlüsselt; Konflikte werden via R2-ETag (`If-
 > Bewusste Abweichungen (App übertrifft die minimalen web-base-Scaffolds — analog zu
 > web-bases Prinzip „jede App besitzt ihre Infrastruktur nach init"):
 > - **Storage**: `idb` ist die Base; die App behält darüber eine schlanke Query-Schicht
->   (`where/equals/between/orderBy/…`), weil ihre 20 Stores inkl. Tombstones/Cascade/E2E-Sync
+>   (`where/equals/between/orderBy/…`), weil ihre 20 Stores inkl. Tombstones/Cascade/Sync
 >   über das Template hinausgehen. `db.transaction` ist ein sequentieller Shim (kein
 >   Crash-Rollback) — bewusster Trade-off (siehe `cascade.ts`). Die Upgrade-Leiter gleicht
 >   deklarativ gegen `STORES` ab statt `if (oldVersion < N)`-Stufen. `useLiveQuery.ts` ist
@@ -87,9 +89,8 @@ Assets. Sync ist clientseitig verschlüsselt; Konflikte werden via R2-ETag (`If-
 >   If-Match, KV, Rate-Limit), nicht drahtkompatibel mit dem `sync`-Template v2.
 >   **Nie `web-base add sync` oder `web-base check sync` ausführen.** `handleApi` behält seinen
 >   eigenen 500er mit Fehlertext (`internal_error:<message>`) und die 503-Diagnose bei fehlenden
->   Bindings. Follow-up aus web-base: prüfen, ob das OTP-Pairing den Wrap-Key allein aus dem OTP
->   ableitet (das Design, das das Template in 0.6.0 verworfen hat).
-> - **Layout/Theme**: eigenes Design-System (~30 Komponenten unter
+>   Bindings. Schwächen siehe „Offene Sicherheitspunkte“.
+> - **Layout/Theme**: eigenes Design-System (rund 40 Komponenten unter
 >   `src/lib/ui/{layout,ui,shared,charts,sync}/`), eigene `layout/AppShell.tsx`,
 >   `layout/PageHeader.tsx` und `layout/Nav.tsx` statt `AppHeader`/`AppNav`. Die owned
 >   web-base-Dateien direkt in `src/lib/ui/` (`AppShell`, `AppHeader`, `AppNav`, `PageHeader`,
@@ -105,16 +106,28 @@ Assets. Sync ist clientseitig verschlüsselt; Konflikte werden via R2-ETag (`If-
 >   `connect-src https://generativelanguage.googleapis.com` (optionaler Gemini-Scan mit
 >   eigenem Key) und `object-src 'self' blob:` (PDF-Vorschau als `blob:`-Tab).
 
+## Offene Sicherheitspunkte
+
+- **Kein E2E beim Sync.** `syncOnce` (`src/lib/sync/service.ts`) lädt
+  `JSON.stringify(snapshot)` unverschlüsselt hoch, das Sync-Geheimnis geht als
+  Bearer-Token mit. AES-GCM gibt es nur beim Pairing (`pair-crypto.ts`).
+  `DatenschutzPage.tsx`, `README.md`, `SETUP.md` und `SECURITY.md` behaupten das
+  Gegenteil — Verschlüsselung nachrüsten oder die Texte korrigieren.
+- **Das Pairing schützt nicht vor dem Betreiber.** Der Wrap-Key kommt allein aus
+  dem 6-stelligen OTP (HKDF mit mitgeschicktem Salt), und das OTP geht zusammen
+  mit dem Chiffrat an den Worker (KV-Schlüssel `otp:<otp>`). Gegen Dritte helfen
+  nur TTL (5 min), Einmal-Abruf und Rate-Limit.
+
 ## Offene Konventions-Lücken
 
 - `noUncheckedIndexedAccess` ist in allen tsconfigs (App, Node, SW, Worker) aktiv.
 - Rund 70 oxlint-Warnungen (Kanon: `warn`), v. a. `typescript/no-non-null-assertion`
-  (27, außerhalb der Tests) und `unicorn/no-array-sort` — Altbestand, beim Anfassen
+  (außerhalb der Tests) und `unicorn/no-array-sort` — Altbestand, beim Anfassen
   einer Datei jeweils mitaufräumen. `bun run lint` muss mit Exit 0 enden.
 - `src/lib/db/useLiveQuery.ts` ist `webBase.unmanaged` (Dexie-kompatible
   Signatur) und bleibt unangetastet; `.oxlintrc.json` schaltet dort
   `react/refs` und `react/exhaustive-deps` ab, statt die Datei zu ändern.
-- `compatibility_date` in `wrangler.toml` und `nodejs_compat` sind bewusst
-  **nicht** flottenweit angeglichen worden: beide ändern Workers-Runtime-Semantik
-  und die App deployt bei Merge auf `main` automatisch. Einzeln bumpen, mit
+- `compatibility_date` (2026-04-01) in `wrangler.toml` ist bewusst **nicht**
+  flottenweit angeglichen, `nodejs_compat` ist nicht gesetzt: beides ändert
+  Workers-Runtime-Semantik und die App deployt bei Merge auf `main` automatisch. Einzeln bumpen, mit
   Smoke-Test.
