@@ -69,18 +69,24 @@ export function DatenschutzPage() {
                 Betriebs- und Angriffssicherheit).
               </li>
               <li>
-                <strong>Pairing-Codes (Cloudflare KV):</strong> Beim Koppeln eines neuen Geräts wird
-                ein 6-stelliger Einmal-Code zusammen mit dem Zugangsschlüssel deines Sync-Speichers
-                für maximal 5 Minuten in Cloudflare KV gespeichert und nach Abruf bzw. Ablauf
-                gelöscht. Der Zugangsschlüssel ist dabei nur mit diesem Code verschlüsselt, den der
-                Server ebenfalls kennt.
+                <strong>Kopplung neuer Geräte (Cloudflare KV):</strong> Beim Koppeln wird der
+                Schlüssel deines Sync-Speichers für maximal 5 Minuten in Cloudflare KV
+                zwischengespeichert. Er ist mit dem angezeigten Code verschlüsselt, den der Server
+                nicht erhält, und wird nach Abruf bzw. Ablauf gelöscht.
               </li>
               <li>
-                <strong>Synchronisierte Nutzdaten (Cloudflare R2):</strong> Deine Verwaltungsdaten,
-                also auch Namen und Vertragsdaten deiner Mieter, werden über eine verschlüsselte
-                Verbindung (TLS) übertragen und in Cloudflare R2 gespeichert. Sie sind{" "}
-                <strong>nicht Ende-zu-Ende verschlüsselt</strong>: Der Betreiber dieser App und
-                Cloudflare können sie technisch lesen.
+                <strong>Synchronisierte Nutzdaten (Cloudflare R2):</strong> Deine Verwaltungsdaten
+                werden vor der Übertragung in deinem Browser Ende-zu-Ende verschlüsselt
+                (AES-256-GCM). Den Schlüssel haben nur deine verknüpften Geräte; der Betreiber und
+                Cloudflare können die Inhalte nicht lesen. Größe und Zeitpunkt der Übertragungen
+                bleiben sichtbar.
+              </li>
+              <li>
+                <strong>Sync-Daten aus früheren Versionen:</strong> Frühere Versionen dieser App
+                haben die Sync-Daten unverschlüsselt gespeichert. Sie werden durch einen leeren
+                Vermerk ersetzt, sobald eines deiner Geräte mit der aktuellen Version
+                synchronisiert. Hast du den Sync schon vorher beendet, kannst du die Löschung per
+                E-Mail anfragen.
               </li>
             </ul>
             <p className="mt-2">
@@ -125,8 +131,8 @@ export function DatenschutzPage() {
               <li>Lokale IndexedDB: bis du sie selbst löschst.</li>
               <li>Pairing-Codes in Cloudflare KV: maximal 5 Minuten.</li>
               <li>
-                Sync-Daten in Cloudflare R2: solange der Sync aktiv ist; nach Beendigung auf Anfrage
-                gelöscht.
+                Verschlüsselte Sync-Daten in Cloudflare R2: solange der Sync aktiv ist; nach
+                Beendigung auf Anfrage gelöscht.
               </li>
               <li>
                 Cloudflare Server-Logs: gemäß Cloudflare-Vorgaben (i.&nbsp;d.&nbsp;R. wenige Tage).

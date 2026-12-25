@@ -62,7 +62,7 @@ export async function handleObjectGet(request: Request, env: Env, id: string): P
   return new Response(obj.body, {
     status: 200,
     headers: {
-      "Content-Type": "application/json",
+      "Content-Type": "application/octet-stream",
       ETag: quote(obj.etag),
       "Cache-Control": "no-store",
     },
@@ -105,7 +105,7 @@ export async function handleObjectPut(request: Request, env: Env, id: string): P
   }
 
   const obj = await env.SYNC_BUCKET.put(r2Key(id), body, {
-    httpMetadata: { contentType: "application/json" },
+    httpMetadata: { contentType: "application/octet-stream" },
     onlyIf: ifMatch ? { etagMatches: stripQuotes(ifMatch) } : undefined,
   });
 

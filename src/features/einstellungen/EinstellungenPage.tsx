@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { db, useLiveQuery } from "../../lib/db";
 import type { LandlordInfo } from "../../lib/db/schema";
 import {
@@ -25,7 +26,10 @@ const tabItems: TabItem<Tab>[] = [
 ];
 
 export function EinstellungenPage() {
-  const [tab, setTab] = useState<Tab>("allgemein");
+  // In the URL so that the sync notice can link to its tab.
+  const [params, setParams] = useSearchParams();
+  const tab = tabItems.find((t) => t.id === params.get("tab"))?.id ?? "allgemein";
+  const setTab = (next: Tab) => setParams({ tab: next }, { replace: true });
 
   return (
     <div className="space-y-5">

@@ -85,7 +85,7 @@ src/
   lib/
     ui/          geteilte UI (layout, shared, ui, charts, sync, Theme)
     db/          idb-Engine, Query-Schicht, Cascade-Deletes, Import/Export
-    sync/        Sync-Client (AES-GCM nur beim Pairing)
+    sync/        Ende-zu-Ende-verschlüsselter Sync-Client (HKDF → AES-GCM)
     hooks/       React-Hooks (useProperty, useKeyboardShortcuts, ...)
     utils/       reine Hilfsfunktionen
 worker/          Cloudflare Worker (/api/* Routing, R2/KV-Handler)

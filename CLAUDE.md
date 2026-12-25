@@ -2,7 +2,7 @@
 
 Open-Source-Web-App für private Vermieter kleiner Mehrfamilienhäuser. Local-First
 (IndexedDB), optionaler Multi-Device-Sync über einen Cloudflare Worker (R2 + KV). Der
-Sync ist derzeit **nicht** Ende-zu-Ende-verschlüsselt, siehe „Offene Sicherheitspunkte“.
+Sync ist Ende-zu-Ende-verschlüsselt, siehe „Sync-Verschlüsselung“.
 
 ## Foundation: web-base
 
@@ -62,8 +62,8 @@ Routen: `src/lib/router.tsx` (`createHashRouter`, Pfade in `src/lib/routes.ts`),
 ist die Root-Layout-Route (`src/App.tsx`) mit `RouteError`, `RouteFallback` und `*` → `NotFound`.
 Cloudflare Worker (`worker/index.ts`) delegiert über web-bases `routeRequest` (`worker/base.ts`):
 `/api/*` an die Sync-Handler, `/healthz`, 404 für veraltete `/assets/*`, sonst die statischen
-Assets. Der Sync-Snapshot geht als JSON über TLS an den Worker
-und liegt unverschlüsselt in R2; Konflikte werden via R2-ETag (`If-Match`) aufgelöst.
+Assets. Der Sync-Snapshot wird im Browser verschlüsselt
+und liegt nur als Chiffrat in R2; Konflikte werden via R2-ETag (`If-Match`) aufgelöst.
 
 > Migrationsstand auf web-base **0.6.0**: **Tooling/oxc ✓, Struktur (`src/lib`+`src/features`) ✓,
 > Storage→idb + `createDBOpener` ✓, PWA injectManifest + `registerAppShell()` +
@@ -85,11 +85,11 @@ und liegt unverschlüsselt in R2; Konflikte werden via R2-ETag (`If-Match`) aufg
 >   hash-basiertem URL-Daten-Sharing (`#/import/:payload`, erreicht nie den Server) und null
 >   Server-Config. Alle URLs sind dieselben wie unter dem früheren `<HashRouter>`; unbekannte
 >   Pfade zeigen jetzt `NotFound` statt still auf `/` umzuleiten.
-> - **Worker/Sync**: eigene, fortgeschrittene Implementierung (OTP-Pairing, R2-Snapshots mit
+> - **Worker/Sync**: eigene, fortgeschrittene Implementierung (Code-Pairing, R2-Snapshots mit
 >   If-Match, KV, Rate-Limit), nicht drahtkompatibel mit dem `sync`-Template v2.
 >   **Nie `web-base add sync` oder `web-base check sync` ausführen.** `handleApi` behält seinen
 >   eigenen 500er mit Fehlertext (`internal_error:<message>`) und die 503-Diagnose bei fehlenden
->   Bindings. Schwächen siehe „Offene Sicherheitspunkte“.
+>   Bindings.
 > - **Layout/Theme**: eigenes Design-System (rund 40 Komponenten unter
 >   `src/lib/ui/{layout,ui,shared,charts,sync}/`), eigene `layout/AppShell.tsx`,
 >   `layout/PageHeader.tsx` und `layout/Nav.tsx` statt `AppHeader`/`AppNav`. Die owned
@@ -106,17 +106,19 @@ und liegt unverschlüsselt in R2; Konflikte werden via R2-ETag (`If-Match`) aufg
 >   `connect-src https://generativelanguage.googleapis.com` (optionaler Gemini-Scan mit
 >   eigenem Key) und `object-src 'self' blob:` (PDF-Vorschau als `blob:`-Tab).
 
-## Offene Sicherheitspunkte
+## Sync-Verschlüsselung
 
-- **Kein E2E beim Sync.** `syncOnce` (`src/lib/sync/service.ts`) lädt
-  `JSON.stringify(snapshot)` unverschlüsselt hoch, das Sync-Geheimnis geht als
-  Bearer-Token mit. AES-GCM gibt es nur beim Pairing (`pair-crypto.ts`).
-  Die Datenschutzseite und die Doku sagen das jetzt so; mit der Verschlüsselung
-  müssen sie wieder angepasst werden.
-- **Das Pairing schützt nicht vor dem Betreiber.** Der Wrap-Key kommt allein aus
-  dem 6-stelligen OTP (HKDF mit mitgeschicktem Salt), und das OTP geht zusammen
-  mit dem Chiffrat an den Worker (KV-Schlüssel `otp:<otp>`). Gegen Dritte helfen
-  nur TTL (5 min), Einmal-Abruf und Rate-Limit.
+- **Schlüssel**: ein Root-Geheimnis je Geräteverbund (`localStorage`
+  `hv-sync-root`), daraus per HKDF Auth-Token und Datenschlüssel
+  (`src/lib/sync/sync-crypto.ts`). Das Root geht nie unverschlüsselt an den Server.
+- **Ableitung und Format sind ausgeliefert.** Die HKDF-`info`-Strings, `HVE2` und
+  die AAD nie ändern, sonst kommt niemand mehr an seine Sync-Daten; ein neues
+  Format bekommt ein neues Magic neben dem alten.
+- **Verschlüsselt wird nur in `cf-client.ts`**, `service.ts` arbeitet mit dem
+  Klartext-JSON. Nie einen Klartext-Fallback beim Lesen einbauen.
+- **`migrate-legacy.ts`** zieht Geräte der unverschlüsselten ersten Version um
+  (`hv-sync-secret`). Nicht entfernen, solange es solche Installationen gibt: Es
+  ist der einzige Weg, der die lesbaren Altdaten vom Server holt.
 
 ## Offene Konventions-Lücken
 

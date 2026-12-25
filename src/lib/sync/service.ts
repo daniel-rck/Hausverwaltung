@@ -7,11 +7,13 @@ import {
   EtagConflictError,
   enableAsOwner,
   getSyncId,
+  hasLegacySecret,
   isEnabled,
   type PairingTicket,
   uploadSyncFile,
 } from "./cf-client";
 import { mergeSnapshots, snapshotSignature } from "./merge";
+import { migrateLegacy } from "./migrate-legacy";
 import { applySnapshot, buildLocalSnapshot, parseSnapshot, type SyncSnapshot } from "./snapshot";
 
 export type SyncStatus = "disconnected" | "connecting" | "syncing" | "idle" | "error" | "offline";
@@ -22,6 +24,11 @@ export interface SyncState {
   lastSyncedAt: number | null;
   lastError: string | null;
   autoSync: boolean;
+  /**
+   * Another device moved the sync to an encrypted namespace; this one only gets
+   * in again with a pairing code. Local data is kept and merged on pairing.
+   */
+  needsPairing: boolean;
 }
 
 type Listener = (state: SyncState) => void;
@@ -31,6 +38,7 @@ const LS_ETAG_KEY = "hv-sync-etag";
 const LS_LAST_SYNC_KEY = "hv-sync-last";
 const LS_SIGNATURE_KEY = "hv-sync-sig";
 const LS_AUTO_KEY = "hv-sync-auto";
+const LS_NEEDS_PAIRING_KEY = "hv-sync-needs-pairing";
 // Tombstones, die älter als das TTL sind, werden nach erfolgreichem Push
 // gelöscht — sie haben ihren Zweck erfüllt und blähen sonst den Snapshot.
 const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 Tage
@@ -42,6 +50,7 @@ class SyncService {
     lastSyncedAt: null,
     lastError: null,
     autoSync: true,
+    needsPairing: false,
   };
   private listeners = new Set<Listener>();
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -79,7 +88,10 @@ class SyncService {
     this.state.lastSyncedAt = Number.isFinite(storedLast) && storedLast > 0 ? storedLast : null;
 
     if (!isEnabled()) {
-      this.setState({ status: "disconnected" });
+      this.setState({
+        status: "disconnected",
+        needsPairing: localStorage.getItem(LS_NEEDS_PAIRING_KEY) === "true",
+      });
       return;
     }
 
@@ -96,7 +108,9 @@ class SyncService {
     this.setState({ status: "connecting", lastError: null });
     try {
       const { id } = await enableAsOwner();
+      localStorage.removeItem(LS_NEEDS_PAIRING_KEY);
       this.setState({
+        needsPairing: false,
         status: "idle",
         syncId: id,
         lastError: null,
@@ -127,8 +141,10 @@ class SyncService {
     localStorage.removeItem(LS_ETAG_KEY);
     localStorage.removeItem(LS_SIGNATURE_KEY);
     localStorage.removeItem(LS_LAST_SYNC_KEY);
+    localStorage.removeItem(LS_NEEDS_PAIRING_KEY);
     this.setState({
       status: "disconnected",
+      needsPairing: false,
       syncId: null,
       lastSyncedAt: null,
       lastError: null,
@@ -139,18 +155,20 @@ class SyncService {
     return createPairing();
   }
 
-  async claimPairing(otp: string): Promise<void> {
+  async claimPairing(code: string): Promise<void> {
     this.setState({ status: "connecting", lastError: null });
     try {
-      const { id } = await claimPairing(otp);
+      const { id } = await claimPairing(code);
       // Bestehender ETag/Signature/lastSyncedAt gehört zu einem anderen
       // Namespace — verwerfen, damit das erste Sync den Remote-Stand korrekt
       // einholt und die UI keinen veralteten Sync-Zeitstempel anzeigt.
       localStorage.removeItem(LS_ETAG_KEY);
       localStorage.removeItem(LS_SIGNATURE_KEY);
       localStorage.removeItem(LS_LAST_SYNC_KEY);
+      localStorage.removeItem(LS_NEEDS_PAIRING_KEY);
       this.setState({
         status: "idle",
+        needsPairing: false,
         syncId: id,
         lastSyncedAt: null,
         lastError: null,
@@ -208,6 +226,10 @@ class SyncService {
     const isStale = (): boolean => myEpoch !== this.runEpoch;
 
     try {
+      if (hasLegacySecret()) {
+        const migrated = await this.migrate(isStale);
+        if (!migrated) return;
+      }
       await this.syncOnce(wasDirty);
       if (isStale()) return;
       this.setState({
@@ -217,7 +239,7 @@ class SyncService {
       localStorage.setItem(LS_LAST_SYNC_KEY, String(this.state.lastSyncedAt));
     } catch (err) {
       if (isStale()) return;
-      if (err instanceof EtagConflictError) {
+      if (err instanceof EtagConflictError && !hasLegacySecret()) {
         // Noch einen Versuch: Remote hat sich geändert
         try {
           await this.syncOnce(wasDirty);
@@ -252,6 +274,28 @@ class SyncService {
         this.scheduleDebouncedPush();
       }
     }
+  }
+
+  /** Returns false when the sync round must not go on with this device. */
+  private async migrate(isStale: () => boolean): Promise<boolean> {
+    const result = await migrateLegacy(isStale);
+    if (result.status === "aborted" || isStale()) return false;
+    if (result.status === "moved-elsewhere") {
+      await this.disconnect();
+      localStorage.setItem(LS_NEEDS_PAIRING_KEY, "true");
+      this.setState({ needsPairing: true });
+      return false;
+    }
+    // ETag and signature belonged to the legacy namespace.
+    if (result.etag && result.signature) {
+      localStorage.setItem(LS_ETAG_KEY, result.etag);
+      localStorage.setItem(LS_SIGNATURE_KEY, result.signature);
+    } else {
+      localStorage.removeItem(LS_ETAG_KEY);
+      localStorage.removeItem(LS_SIGNATURE_KEY);
+    }
+    this.setState({ syncId: result.id });
+    return true;
   }
 
   private async syncOnce(wasDirty: boolean): Promise<void> {

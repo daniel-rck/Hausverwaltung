@@ -21,13 +21,18 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 - Sicherheits-Header (Content-Security-Policy, HSTS, `X-Frame-Options` …) für
   alle ausgelieferten Dateien.
 
+### Sicherheit
+
+- Der Sync ist jetzt wirklich Ende-zu-Ende-verschlüsselt. Bisher lagen die Daten
+  entgegen der Beschreibung lesbar beim Server-Betreiber. Die alten Daten werden
+  beim ersten Sync auf dem Server überschrieben.
+- **Weitere Geräte müssen einmal neu verknüpft werden**; ihre lokalen Daten
+  bleiben erhalten. Der Pairing-Code hat jetzt 16 Zeichen statt 6 Ziffern.
+
 ### Behoben
 
-- Datenschutzerklärung, README, SETUP und SECURITY beschrieben den Sync als
-  Ende-zu-Ende-verschlüsselt. Das ist er nicht: Die Daten liegen lesbar beim
-  Server-Betreiber. Außerdem nennt die Datenschutzerklärung jetzt den
-  optionalen Gemini-Scan und nicht mehr Google Fonts, das die App nicht mehr
-  lädt.
+- Die Datenschutzerklärung nennt jetzt den optionalen Gemini-Scan und nicht
+  mehr Google Fonts, das die App nicht mehr lädt.
 - Sync: Bearbeiten von Einheiten, Zählern, Wartungen, Zahlungen und Objekten
   erzeugte neue `syncId`s → Duplikate bzw. dauerhaft abbrechender Sync;
   offline doppelt erfasste Zahlungen/Belegungen werden per LWW aufgelöst.

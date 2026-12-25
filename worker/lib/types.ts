@@ -9,7 +9,7 @@ export interface Env {
 }
 
 export interface PairCreateRequest {
-  otp: string;
+  ticket: string;
   wrappedSecret: string;
   iv: string;
   salt: string;
@@ -17,7 +17,7 @@ export interface PairCreateRequest {
 }
 
 export interface PairClaimRequest {
-  otp: string;
+  ticket: string;
 }
 
 export interface PairClaimResponse {

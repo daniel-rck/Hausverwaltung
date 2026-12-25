@@ -1,4 +1,5 @@
 import { jsonError } from "../lib/auth";
+import { isTicket } from "../lib/crypto";
 import { clientIp, rateLimit, rateLimited } from "../lib/ratelimit";
 import type { Env, PairCreateRequest, PairCreateResponse } from "../lib/types";
 
@@ -16,19 +17,12 @@ export async function handlePairCreate(request: Request, env: Env): Promise<Resp
     return jsonError(400, "invalid_json");
   }
 
-  if (
-    !body.otp ||
-    !/^\d{6}$/.test(body.otp) ||
-    !body.wrappedSecret ||
-    !body.iv ||
-    !body.salt ||
-    !body.nonce
-  ) {
+  if (!isTicket(body.ticket) || !body.wrappedSecret || !body.iv || !body.salt || !body.nonce) {
     return jsonError(400, "invalid_payload");
   }
 
   // Reject ciphertext that's larger than expected (defensive — wrappedSecret
-  // is always 48-ish bytes base64 for a 32-byte secret + 16-byte AES-GCM tag).
+  // is 68 bytes in base64: the 52-character root secret + 16-byte AES-GCM tag).
   if (
     body.wrappedSecret.length > 256 ||
     body.iv.length > 64 ||
@@ -38,10 +32,10 @@ export async function handlePairCreate(request: Request, env: Env): Promise<Resp
     return jsonError(400, "payload_too_large");
   }
 
-  const kvKey = `otp:${body.otp}`;
+  const kvKey = `pair:${body.ticket}`;
   const existing = await env.PAIR_KV.get(kvKey);
   if (existing) {
-    return jsonError(409, "otp_collision");
+    return jsonError(409, "ticket_collision");
   }
 
   const expiresAt = Date.now() + TTL_SEC * 1000;

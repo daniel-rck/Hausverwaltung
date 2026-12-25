@@ -1,19 +1,42 @@
 /**
- * Cloudflare-Pages-Functions sync client. Replaces the OneDrive/MSAL client.
+ * Client of the Cloudflare Worker sync backend.
  *
- * Auth model: no account binding. The browser stores a 32-byte random
- * `sync-secret` in localStorage; the server-side namespace ID is derived from
- * `sha256(secret)`. Multiple devices share the same namespace by transferring
- * the secret via short-lived OTP-pairing — see `pair-crypto.ts`.
+ * Auth model: no account binding. The browser stores a random root secret in
+ * localStorage; auth token, namespace id and data key are derived from it (see
+ * `sync-crypto.ts`). Content is encrypted before upload and decrypted after
+ * download in here, so callers only ever see the plain snapshot JSON. Devices
+ * share a namespace by transferring the root via pairing code (`pair-crypto.ts`).
+ *
+ * The first version sent its secret to the server and stored the snapshot in
+ * plain text. `*Legacy*` below is what `migrate-legacy.ts` needs to move such a
+ * namespace to an encrypted one. Nothing uploads a plain snapshot any more.
  */
 
-import { type ClaimedPayload, unwrapSecretFromPairing, wrapSecretForPairing } from "./pair-crypto";
+import {
+  type ClaimedPayload,
+  derivePairingTicket,
+  generatePairingCode,
+  normalizePairingCode,
+  PAIRING_CODE_LENGTH,
+  unwrapSecretFromPairing,
+  wrapSecretForPairing,
+} from "./pair-crypto";
+import {
+  decryptContent,
+  deriveSyncId,
+  deriveSyncKeys,
+  encryptContent,
+  generateRoot,
+  type SyncKeys,
+} from "./sync-crypto";
 
-const LS_SECRET = "hv-sync-secret";
+const LS_ROOT = "hv-sync-root";
+/** Root of the new namespace while the move from the legacy one is running. */
+const LS_PENDING_ROOT = "hv-sync-root-pending";
+const LS_LEGACY_SECRET = "hv-sync-secret";
 const LS_ID = "hv-sync-id";
 
 const API_BASE = (import.meta.env.VITE_SYNC_API_URL ?? "/api").replace(/\/$/, "");
-const CROCKFORD = "0123456789abcdefghjkmnpqrstvwxyz";
 
 export interface RemoteFile {
   content: string;
@@ -27,88 +50,87 @@ export class EtagConflictError extends Error {
   }
 }
 
-export function isConfigured(): boolean {
-  // Always configured — no build-time secret required.
-  return true;
+export function isEnabled(): boolean {
+  return Boolean(localStorage.getItem(LS_ROOT)) || hasLegacySecret();
 }
 
-export function isEnabled(): boolean {
-  return Boolean(localStorage.getItem(LS_SECRET));
+export function hasLegacySecret(): boolean {
+  return Boolean(localStorage.getItem(LS_LEGACY_SECRET));
 }
 
 export function getSyncId(): string | null {
   return localStorage.getItem(LS_ID);
 }
 
-function getSecret(): string {
-  const s = localStorage.getItem(LS_SECRET);
-  if (!s) throw new Error("Sync nicht aktiv.");
-  return s;
+function getRoot(): string {
+  const root = localStorage.getItem(LS_ROOT);
+  if (root) return root;
+  throw new Error(
+    hasLegacySecret()
+      ? "Der Sync wird noch auf Verschlüsselung umgestellt. Bitte zuerst synchronisieren."
+      : "Sync nicht aktiv.",
+  );
+}
+
+async function enableWithRoot(
+  root: string,
+  stillWanted: () => boolean = () => true,
+): Promise<{ id: string }> {
+  const { id } = await deriveSyncKeys(root);
+  // The user may have reset the sync while the keys were derived.
+  if (!stillWanted()) throw new Error("Sync nicht aktiv.");
+  localStorage.setItem(LS_ROOT, root);
+  localStorage.setItem(LS_ID, id);
+  localStorage.removeItem(LS_LEGACY_SECRET);
+  localStorage.removeItem(LS_PENDING_ROOT);
+  return { id };
 }
 
 export async function enableAsOwner(): Promise<{ id: string }> {
   // Schutz vor versehentlichem Überschreiben eines bestehenden Secrets —
   // sonst wäre der bisherige Remote-Datenbestand unter altem Namespace
   // unwiederbringlich verwaist.
-  if (localStorage.getItem(LS_SECRET)) {
+  if (isEnabled()) {
     throw new Error("Sync ist bereits aktiv. Bitte zuerst zurücksetzen.");
   }
-  const secret = randomBase32(32);
-  const id = await deriveSyncId(secret);
-  localStorage.setItem(LS_SECRET, secret);
-  localStorage.setItem(LS_ID, id);
-  return { id };
-}
-
-export async function enableFromPairing(secret: string): Promise<{ id: string }> {
-  // Beim Pairing wird das alte Secret bewusst durch das des Owner-Geräts
-  // ersetzt — der Aufrufer hat das in claimPairing schon explizit gewollt.
-  const id = await deriveSyncId(secret);
-  localStorage.setItem(LS_SECRET, secret);
-  localStorage.setItem(LS_ID, id);
-  return { id };
+  return enableWithRoot(generateRoot());
 }
 
 export function disable(): void {
-  localStorage.removeItem(LS_SECRET);
-  localStorage.removeItem(LS_ID);
+  for (const key of [LS_ROOT, LS_PENDING_ROOT, LS_LEGACY_SECRET, LS_ID]) {
+    localStorage.removeItem(key);
+  }
 }
 
 export interface PairingTicket {
-  otp: string;
+  code: string;
   expiresAt: number;
 }
 
 export async function createPairing(): Promise<PairingTicket> {
-  const secret = getSecret();
-
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const otp = randomOtp();
-    const wrapped = await wrapSecretForPairing(secret, otp);
-    const res = await fetch(`${API_BASE}/pair/create`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(wrapped),
-    });
-    if (res.status === 409) continue; // OTP collision — retry
-    if (!res.ok) {
-      throw new Error(await readErrorMessage(res, "Verknüpfung fehlgeschlagen"));
-    }
-    const { expiresAt } = (await res.json()) as { expiresAt: number };
-    return { otp, expiresAt };
+  const code = generatePairingCode();
+  const wrapped = await wrapSecretForPairing(getRoot(), code);
+  const res = await fetch(`${API_BASE}/pair/create`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(wrapped),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, "Verknüpfung fehlgeschlagen"));
   }
-  throw new Error("Konnte keinen freien Pairing-Code erzeugen.");
+  const { expiresAt } = (await res.json()) as { expiresAt: number };
+  return { code, expiresAt };
 }
 
-export async function claimPairing(otp: string): Promise<{ id: string }> {
-  const trimmed = otp.replace(/\D+/g, "").slice(0, 6);
-  if (trimmed.length !== 6) {
-    throw new Error("Code muss 6 Ziffern haben.");
+export async function claimPairing(input: string): Promise<{ id: string }> {
+  const code = normalizePairingCode(input);
+  if (code.length !== PAIRING_CODE_LENGTH) {
+    throw new Error(`Code muss ${PAIRING_CODE_LENGTH} Zeichen haben.`);
   }
   const res = await fetch(`${API_BASE}/pair/claim`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ otp: trimmed }),
+    body: JSON.stringify({ ticket: await derivePairingTicket(code) }),
   });
   if (res.status === 404) {
     throw new Error("Code ungültig oder abgelaufen.");
@@ -117,23 +139,84 @@ export async function claimPairing(otp: string): Promise<{ id: string }> {
     throw new Error(await readErrorMessage(res, "Verknüpfung fehlgeschlagen"));
   }
   const payload = (await res.json()) as ClaimedPayload;
-  let secret: string;
+  let root: string;
   try {
-    secret = await unwrapSecretFromPairing(trimmed, payload);
+    root = await unwrapSecretFromPairing(code, payload);
   } catch {
     throw new Error("Code ungültig oder abgelaufen.");
   }
-  return enableFromPairing(secret);
+  return enableWithRoot(root);
 }
 
 export async function downloadSyncFile(
   currentEtag?: string,
 ): Promise<RemoteFile | null | "not-modified"> {
-  const secret = getSecret();
-  const id = await deriveSyncId(secret);
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${secret}`,
-  };
+  const keys = await deriveSyncKeys(getRoot());
+  const res = await getObject(keys.id, keys.authToken, currentEtag);
+  if (res === null || res === "not-modified") return res;
+  const content = await decryptContent(keys, new Uint8Array(await res.arrayBuffer()));
+  return { content, etag: res.headers.get("etag") ?? "" };
+}
+
+export async function uploadSyncFile(content: string, ifMatch?: string): Promise<string> {
+  return uploadEncrypted(await deriveSyncKeys(getRoot()), content, ifMatch);
+}
+
+async function uploadEncrypted(keys: SyncKeys, content: string, ifMatch?: string) {
+  return putObject(keys.id, keys.authToken, await encryptContent(keys, content), ifMatch);
+}
+
+// --- Move from the unencrypted first version -------------------------------
+
+function getLegacySecret(): string {
+  const secret = localStorage.getItem(LS_LEGACY_SECRET);
+  if (!secret) throw new Error("Sync nicht aktiv.");
+  return secret;
+}
+
+export async function downloadLegacyFile(): Promise<RemoteFile | null> {
+  const secret = getLegacySecret();
+  const res = await getObject(await deriveSyncId(secret), secret);
+  if (res === null || res === "not-modified") return null;
+  return { content: await res.text(), etag: res.headers.get("etag") ?? "" };
+}
+
+/** Overwrites the legacy object, the only way to get the plain data off the server. */
+export async function replaceLegacyFile(content: string, ifMatch?: string): Promise<void> {
+  const secret = getLegacySecret();
+  await putObject(await deriveSyncId(secret), secret, content, ifMatch);
+}
+
+/** Namespace this device moves to; kept across restarts so a retry reuses it. */
+export async function getPendingId(): Promise<string> {
+  let root = localStorage.getItem(LS_PENDING_ROOT);
+  if (!root) {
+    root = generateRoot();
+    localStorage.setItem(LS_PENDING_ROOT, root);
+  }
+  return (await deriveSyncKeys(root)).id;
+}
+
+export async function uploadPendingFile(content: string): Promise<string> {
+  const root = localStorage.getItem(LS_PENDING_ROOT);
+  if (!root) throw new Error("Sync nicht aktiv.");
+  return uploadEncrypted(await deriveSyncKeys(root), content);
+}
+
+export async function activatePending(): Promise<{ id: string }> {
+  const root = localStorage.getItem(LS_PENDING_ROOT);
+  if (!root) throw new Error("Sync nicht aktiv.");
+  return enableWithRoot(root, () => localStorage.getItem(LS_PENDING_ROOT) === root);
+}
+
+// --- HTTP -------------------------------------------------------------------
+
+async function getObject(
+  id: string,
+  token: string,
+  currentEtag?: string,
+): Promise<Response | null | "not-modified"> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (currentEtag) headers["If-None-Match"] = currentEtag;
 
   const res = await fetch(`${API_BASE}/objects/${id}/data`, { headers });
@@ -145,25 +228,22 @@ export async function downloadSyncFile(
   if (!res.ok) {
     throw new Error(await readErrorMessage(res, "Sync-Download fehlgeschlagen"));
   }
-  const etag = res.headers.get("etag") ?? "";
-  const content = await res.text();
-  return { content, etag };
+  return res;
 }
 
-export async function uploadSyncFile(content: string, ifMatch?: string): Promise<string> {
-  const secret = getSecret();
-  const id = await deriveSyncId(secret);
+async function putObject(
+  id: string,
+  token: string,
+  body: string | Uint8Array<ArrayBuffer>,
+  ifMatch?: string,
+): Promise<string> {
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${secret}`,
-    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/octet-stream",
   };
   if (ifMatch) headers["If-Match"] = ifMatch;
 
-  const res = await fetch(`${API_BASE}/objects/${id}/data`, {
-    method: "PUT",
-    headers,
-    body: content,
-  });
+  const res = await fetch(`${API_BASE}/objects/${id}/data`, { method: "PUT", headers, body });
   if (res.status === 412) {
     throw new EtagConflictError("Remote wurde parallel geändert.");
   }
@@ -178,8 +258,8 @@ export async function uploadSyncFile(content: string, ifMatch?: string): Promise
   }
   const etag = res.headers.get("etag");
   if (etag) return etag;
-  const body = (await res.json()) as { etag?: string };
-  return body.etag ?? "";
+  const json = (await res.json()) as { etag?: string };
+  return json.etag ?? "";
 }
 
 async function readErrorMessage(res: Response, fallback: string): Promise<string> {
@@ -188,47 +268,5 @@ async function readErrorMessage(res: Response, fallback: string): Promise<string
     return data.error ? `${fallback}: ${data.error} (${res.status})` : `${fallback}: ${res.status}`;
   } catch {
     return `${fallback}: ${res.status}`;
-  }
-}
-
-function randomBase32(byteLength: number): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
-  return crockfordBase32(bytes);
-}
-
-function crockfordBase32(bytes: Uint8Array): string {
-  let bits = 0;
-  let value = 0;
-  let out = "";
-  for (let i = 0; i < bytes.length; i++) {
-    value = (value << 8) | (bytes[i] ?? 0);
-    bits += 8;
-    while (bits >= 5) {
-      out += CROCKFORD[(value >>> (bits - 5)) & 0x1f];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) {
-    out += CROCKFORD[(value << (5 - bits)) & 0x1f];
-  }
-  return out;
-}
-
-async function deriveSyncId(secret: string): Promise<string> {
-  const data = new TextEncoder().encode(secret);
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-  return crockfordBase32(hash.subarray(0, 16));
-}
-
-function randomOtp(): string {
-  const max = 1_000_000;
-  const limit = Math.floor(0xffffffff / max) * max;
-  const buf = new Uint32Array(1);
-  while (true) {
-    crypto.getRandomValues(buf);
-    const value = buf[0] ?? 0;
-    if (value < limit) {
-      return (value % max).toString().padStart(6, "0");
-    }
   }
 }

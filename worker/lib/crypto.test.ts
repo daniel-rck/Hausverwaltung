@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveSyncId, randomOtp, sha256Hex, timingSafeEqual } from "./crypto";
+import { deriveSyncId, isTicket, sha256Hex, timingSafeEqual } from "./crypto";
 
 describe("sha256Hex", () => {
   it("produces the canonical SHA-256 of a known input", async () => {
@@ -61,25 +61,11 @@ describe("timingSafeEqual", () => {
   });
 });
 
-describe("randomOtp", () => {
-  it("produces exactly 6 digits, zero-padded", () => {
-    for (let i = 0; i < 50; i++) {
-      const otp = randomOtp();
-      expect(otp).toMatch(/^\d{6}$/);
-    }
-  });
-
-  it("does not always return the same value (entropy sanity)", () => {
-    const seen = new Set<string>();
-    for (let i = 0; i < 100; i++) seen.add(randomOtp());
-    // 100 samples in a 1M-space — collision probability is negligible
-    expect(seen.size).toBeGreaterThan(95);
-  });
-
-  it("covers values that need leading-zero padding", () => {
-    // Force one specific generation by sampling many times — at least one
-    // should have a leading zero in 1000 samples (probability ~1 - 0.9^1000 ≈ 1)
-    const samples = Array.from({ length: 2000 }, () => randomOtp());
-    expect(samples.some((s) => s.startsWith("0"))).toBe(true);
+describe("isTicket", () => {
+  it("accepts 26 Crockford base32 characters only", () => {
+    expect(isTicket("0123456789abcdefghjkmnpqrs")).toBe(true);
+    expect(isTicket("123456")).toBe(false);
+    expect(isTicket("0123456789abcdefghijklmnop")).toBe(false);
+    expect(isTicket(undefined)).toBe(false);
   });
 });
