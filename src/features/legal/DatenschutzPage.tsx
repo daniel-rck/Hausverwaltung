@@ -43,7 +43,8 @@ export function DatenschutzPage() {
               Bewegungsdaten (Mieter, Nebenkosten, Zähler, Finanzen etc.) werden ausschließlich
               lokal in deinem Browser in einer IndexedDB-Datenbank gespeichert. Diese Daten
               verlassen dein Gerät nur, wenn du den optionalen Geräte-Sync aktivierst (siehe
-              Abschnitt 3) oder Daten manuell exportierst.
+              Abschnitt 3), den optionalen Foto-Scan nutzt (siehe Abschnitt 5) oder Daten manuell
+              exportierst.
             </p>
             <p className="mt-2">
               Zusätzlich registriert die App einen Service Worker, der statische Programmdateien für
@@ -69,15 +70,17 @@ export function DatenschutzPage() {
               </li>
               <li>
                 <strong>Pairing-Codes (Cloudflare KV):</strong> Beim Koppeln eines neuen Geräts wird
-                ein 6-stelliger Einmal-Code zusammen mit clientseitig verschlüsseltem
-                Schlüsselmaterial für maximal 5 Minuten in Cloudflare KV gespeichert und nach Abruf
-                bzw. Ablauf gelöscht.
+                ein 6-stelliger Einmal-Code zusammen mit dem Zugangsschlüssel deines Sync-Speichers
+                für maximal 5 Minuten in Cloudflare KV gespeichert und nach Abruf bzw. Ablauf
+                gelöscht. Der Zugangsschlüssel ist dabei nur mit diesem Code verschlüsselt, den der
+                Server ebenfalls kennt.
               </li>
               <li>
-                <strong>Synchronisierte Nutzdaten (Cloudflare R2):</strong> Deine Verwaltungsdaten
-                werden vor der Übertragung in deinem Browser Ende-zu-Ende verschlüsselt (AES-GCM).
-                Cloudflare speichert ausschließlich den verschlüsselten Datenblob; der Schlüssel
-                verlässt deine Geräte nicht.
+                <strong>Synchronisierte Nutzdaten (Cloudflare R2):</strong> Deine Verwaltungsdaten,
+                also auch Namen und Vertragsdaten deiner Mieter, werden über eine verschlüsselte
+                Verbindung (TLS) übertragen und in Cloudflare R2 gespeichert. Sie sind{" "}
+                <strong>nicht Ende-zu-Ende verschlüsselt</strong>: Der Betreiber dieser App und
+                Cloudflare können sie technisch lesen.
               </li>
             </ul>
             <p className="mt-2">
@@ -97,12 +100,13 @@ export function DatenschutzPage() {
           </section>
 
           <section>
-            <h3 className="font-semibold mb-2">5. Google Fonts</h3>
+            <h3 className="font-semibold mb-2">5. Optionaler Foto-Scan mit Google Gemini</h3>
             <p>
-              Die App lädt Schriftarten von Google Fonts (Google Ireland Limited, Gordon House,
-              Barrow Street, Dublin 4, Irland). Beim ersten Aufruf wird deine IP-Adresse an Google
-              übertragen; danach werden die Schriftarten lokal im Browser gecached. Rechtsgrundlage:
-              Art. 6 Abs. 1 lit. f DSGVO (einheitliche Darstellung).
+              Wenn du in den Einstellungen einen eigenen Gemini-API-Key hinterlegst und Fotos einer
+              Messdienst-Abrechnung auswerten lässt, sendet dein Browser diese Fotos direkt an die
+              Gemini-API von Google. Die Fotos können Mieternamen enthalten; im kostenlosen Tarif
+              kann Google sie zum Training verwenden. Ohne eigenen Key findet keine Übertragung an
+              Google statt.
             </p>
           </section>
 
@@ -121,8 +125,8 @@ export function DatenschutzPage() {
               <li>Lokale IndexedDB: bis du sie selbst löschst.</li>
               <li>Pairing-Codes in Cloudflare KV: maximal 5 Minuten.</li>
               <li>
-                Verschlüsselte Sync-Daten in Cloudflare R2: solange der Sync aktiv ist; nach
-                Beendigung auf Anfrage gelöscht.
+                Sync-Daten in Cloudflare R2: solange der Sync aktiv ist; nach Beendigung auf Anfrage
+                gelöscht.
               </li>
               <li>
                 Cloudflare Server-Logs: gemäß Cloudflare-Vorgaben (i.&nbsp;d.&nbsp;R. wenige Tage).

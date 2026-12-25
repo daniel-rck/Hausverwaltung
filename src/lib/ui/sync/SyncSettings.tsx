@@ -164,8 +164,9 @@ export function SyncSettings() {
   return (
     <Card title="Multi-Device-Sync">
       <p className="text-sm text-fg-muted mb-4">
-        Daten zwischen mehreren Geräten synchronisieren — verschlüsselt über deinen privaten
-        Sync-Speicher. Kein Konto, keine E-Mail.
+        Daten zwischen mehreren Geräten synchronisieren. Kein Konto, keine E-Mail. Die Daten liegen
+        dabei auf dem Sync-Server und sind nicht Ende-zu-Ende verschlüsselt: Der Betreiber kann sie
+        technisch lesen.
       </p>
 
       {!enabled && mode === "idle" && (

@@ -7,7 +7,7 @@ Free-Tier nutzbar, keine Kreditkarte nötig.
 |---|---|---|---|---|
 | **Workers** | `hausverwaltung` | — | Hostet die SPA + das `/api/*`-Backend | 100k Requests/Tag |
 | **Static Assets** | *(automatisch)* | `ASSETS` | Liefert die SPA (HTML/JS/CSS aus `dist/`) — Cloudflare hostet die Build-Artefakte direkt am Edge, ohne dass jeder Request den Worker durchläuft | inklusive im Workers-Plan |
-| **R2** | `hausverwaltung-sync` | `SYNC_BUCKET` | Verschlüsselte Sync-Datei (`objects/<id>/data.json`) | 10 GB, 1M Class-A + 10M Class-B Ops/Monat |
+| **R2** | `hausverwaltung-sync` | `SYNC_BUCKET` | Sync-Datei als JSON, nicht Ende-zu-Ende verschlüsselt (`objects/<id>/data.json`) | 10 GB, 1M Class-A + 10M Class-B Ops/Monat |
 | **KV** | `hausverwaltung-pairing` | `PAIR_KV` | OTP-Pairing-Tickets (TTL 5 min) + Rate-Limit-Counter | 100k Reads/Tag, 1k Writes/Tag |
 
 Die Resource-Namen sind frei wählbar (oben sind die empfohlenen Defaults

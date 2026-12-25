@@ -41,10 +41,10 @@ Nach Veröffentlichung des Fixes wird die Lücke im
 
 **In-Scope:**
 
-- Sync-Backend (`worker/`): Verschlüsselung, OTP-Pairing, Rate-Limiting,
+- Sync-Backend (`worker/`): OTP-Pairing, Rate-Limiting,
   Authentifizierung von `/api/*`-Endpoints
 - Client-seitige Daten-Integrität (Dexie-Schema, Cascade-Deletes, Import/Export)
-- Crypto-Pfade in `src/sync/` (HKDF, AES-GCM, Key-Ableitung)
+- Crypto-Pfade in `src/lib/sync/` (HKDF, AES-GCM, Key-Ableitung)
 - XSS / Injection in der SPA (`src/`)
 - Information Disclosure über R2-Bucket-Schlüssel oder KV-Keys
 
@@ -61,13 +61,18 @@ Nach Veröffentlichung des Fixes wird die Lücke im
 
 ## Sicherheits-Design (Kurzfassung)
 
+- **Sync-Daten sind nicht Ende-zu-Ende-verschlüsselt.** Der Snapshot geht als
+  JSON über TLS an den Worker und liegt im Klartext in R2. Betreiber und
+  Cloudflare können ihn lesen.
 - **Sync-Geheimnis** wird **clientseitig** generiert (Crypto-strong Random)
-  und nie im Klartext ans Backend gesendet.
+  und geht bei jeder Anfrage als Bearer-Token an den Worker, der es nicht
+  speichert.
 - **Object-ID** im R2-Bucket = `sha256(secret).slice(0,16)` (Crockford-Base32)
   — keine User-Tabelle im Worker, keine Account-Daten.
 - **Pairing-OTP**: 6-stelliger Code, 5 min TTL in Cloudflare KV. Während der
   Übertragung wird das Sync-Geheimnis mit einem aus dem OTP abgeleiteten Key
-  (HKDF-SHA256) AES-GCM-verschlüsselt — der Worker relayed nur Chiffretext.
+  (HKDF-SHA256) AES-GCM-verschlüsselt. Das schützt nicht vor dem Betreiber:
+  Der Worker bekommt den OTP mit und könnte das Geheimnis entschlüsseln.
 - **Konflikt-Schutz**: R2-`ETag` mit `If-Match` (Upload) und `If-None-Match`
   (Download) — paralleler Edit liefert 412 und wird client-seitig gemerged.
 - **Rate-Limits**: KV-basierte Token-Buckets pro IP (5 `pair/create`/min,

@@ -111,8 +111,8 @@ und liegt unverschlüsselt in R2; Konflikte werden via R2-ETag (`If-Match`) aufg
 - **Kein E2E beim Sync.** `syncOnce` (`src/lib/sync/service.ts`) lädt
   `JSON.stringify(snapshot)` unverschlüsselt hoch, das Sync-Geheimnis geht als
   Bearer-Token mit. AES-GCM gibt es nur beim Pairing (`pair-crypto.ts`).
-  `DatenschutzPage.tsx`, `README.md`, `SETUP.md` und `SECURITY.md` behaupten das
-  Gegenteil — Verschlüsselung nachrüsten oder die Texte korrigieren.
+  Die Datenschutzseite und die Doku sagen das jetzt so; mit der Verschlüsselung
+  müssen sie wieder angepasst werden.
 - **Das Pairing schützt nicht vor dem Betreiber.** Der Wrap-Key kommt allein aus
   dem 6-stelligen OTP (HKDF mit mitgeschicktem Salt), und das OTP geht zusammen
   mit dem Chiffrat an den Worker (KV-Schlüssel `otp:<otp>`). Gegen Dritte helfen

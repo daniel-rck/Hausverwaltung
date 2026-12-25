@@ -1,5 +1,5 @@
 // The only module that touches localStorage for the Gemini BYO-key settings.
-// Deliberately NOT in db.settings: the key must never end up in the E2E sync
+// Deliberately NOT in db.settings: the key must never end up in the sync
 // payload or in JSON exports, and it must never appear in URLs, logs or errors.
 import { DEFAULT_MODEL } from "./model";
 

@@ -20,7 +20,7 @@
 
 - **12 Module**: Mieter, Nebenkosten, Versorger, Zähler, Mieteinnahmen, Steuer-Export (Anlage V), Mietverträge, Übergabeprotokolle, Rendite, Kaution, Mietspiegel, Instandhaltung
 - **Local-First**: Daten bleiben im Browser (IndexedDB) — kein Account, keine E-Mail, keine Cloud-Pflicht
-- **Optionaler Multi-Device-Sync**: Ende-zu-Ende verschlüsselt (HKDF-SHA256 → AES-GCM), Server kennt das Geheimnis nie
+- **Optionaler Multi-Device-Sync**: über den eigenen Cloudflare Worker, ohne Account. Noch nicht Ende-zu-Ende verschlüsselt: Der Server-Betreiber kann die Sync-Daten lesen
 - **PWA**: offline-fähig, installierbar auf Mobile, Dark Mode
 - **Druckbar**: A4-Abrechnungen, Mietverträge, Mahnungen, Übergabeprotokolle direkt aus dem Browser
 
@@ -64,8 +64,9 @@ SPA (`src/`) auf der Foundation [web-base](https://github.com/daniel-rck/web-bas
 Module unter `src/features/`, IndexedDB-Schema in `src/lib/db/`, Sync-Client in
 `src/lib/sync/`, Routen (Hash-Router) in `src/lib/router.tsx`. Cloudflare Worker
 (`worker/`) routet `/api/*` an die Sync-Handler und liefert sonst die statischen
-Assets. Sync ist
-clientseitig verschlüsselt; konflikt-resolved via R2-ETag (`If-Match`).
+Assets. Der Sync-Snapshot
+geht als JSON über TLS und liegt unverschlüsselt in R2; Konflikte löst der R2-ETag
+(`If-Match`).
 
 Deploy-Setup & Free-Tier-Bindings: **[SETUP.md](./SETUP.md)**
 

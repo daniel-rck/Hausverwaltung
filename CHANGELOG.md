@@ -23,6 +23,11 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Behoben
 
+- Datenschutzerklärung, README, SETUP und SECURITY beschrieben den Sync als
+  Ende-zu-Ende-verschlüsselt. Das ist er nicht: Die Daten liegen lesbar beim
+  Server-Betreiber. Außerdem nennt die Datenschutzerklärung jetzt den
+  optionalen Gemini-Scan und nicht mehr Google Fonts, das die App nicht mehr
+  lädt.
 - Sync: Bearbeiten von Einheiten, Zählern, Wartungen, Zahlungen und Objekten
   erzeugte neue `syncId`s → Duplikate bzw. dauerhaft abbrechender Sync;
   offline doppelt erfasste Zahlungen/Belegungen werden per LWW aufgelöst.
@@ -64,7 +69,7 @@ Erste öffentliche Version:
 
 - 11 Module: Dashboard, Mieter, Nebenkosten, Zähler, Wasser/Versorger,
   Finanzen, Instandhaltung, Übergabe, Rendite, Einstellungen, Datenschutz.
-- Lokale Speicherung via Dexie/IndexedDB, optionaler verschlüsselter
+- Lokale Speicherung via Dexie/IndexedDB, optionaler
   Multi-Device-Sync via Cloudflare Workers + R2 + KV.
 - PWA mit Service Worker, Offline-Support, Dark Mode.
 - Druckbare A4-Layouts für Abrechnungen, Mietverträge, Mahnungen,
