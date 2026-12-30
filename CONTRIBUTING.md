@@ -29,7 +29,7 @@ bun install
 
 bun dev                  # SPA auf http://localhost:5173
 bun run worker:dev       # Worker + SPA gemeinsam (für Sync-Tests)
-bun test                 # Vitest im Watch-Modus
+bun run test             # Vitest (ein Durchlauf)
 bun run lint
 bun run typecheck
 ```
@@ -43,13 +43,13 @@ Voraussetzung: [Bun 1.3+](https://bun.sh).
   `bun run format` formatiert.
 - Feature-Komponenten landen unter `src/features/<modul>/`, geteilte UI unter
   `src/lib/ui/`.
-- Bei neuen DB-Tabellen / Schema-Änderungen: Store/Indizes in `src/lib/db/idb.ts`
+- Bei neuen DB-Tabellen / Schema-Änderungen: Store/Indizes in `src/lib/db/db.ts`
   ergänzen und `DB_VERSION` bumpen (Upgrade-Pfad dort dokumentieren).
 
 ## Tests
 
 Wenn du ein Modul anfasst, schreib mindestens einen Smoke-Test (`*.test.ts(x)`
-im selben Ordner). Vitest läuft für `src/` unter Node (IndexedDB via
+im selben Ordner). Vitest läuft für `src/` unter jsdom (IndexedDB via
 fake-indexeddb) — die Worker-Tests laufen im Cloudflare-Worker-Pool
 (siehe `vitest.config.ts`).
 
