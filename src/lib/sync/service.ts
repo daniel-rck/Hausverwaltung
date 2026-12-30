@@ -1,4 +1,5 @@
 import { db, onLocalWrite, withoutWriteEvents } from "../db";
+import { dropSeedSettings, dropUnusedSeedTypes } from "../db/seed";
 import {
   claimPairing,
   createPairing,
@@ -34,6 +35,7 @@ export interface SyncState {
 type Listener = (state: SyncState) => void;
 
 const DEBOUNCE_WRITE_MS = 2_000;
+const MAX_RETRY_MS = 5 * 60_000;
 const LS_ETAG_KEY = "hv-sync-etag";
 const LS_LAST_SYNC_KEY = "hv-sync-last";
 const LS_SIGNATURE_KEY = "hv-sync-sig";
@@ -56,6 +58,9 @@ class SyncService {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private isRunning = false;
   private dirty = false;
+  /** Fehlgeschlagene Runden in Folge; streckt den Abstand der Wiederholungen. */
+  private failures = 0;
+  private applying: Promise<void> | null = null;
   private initialized = false;
   // Monoton steigender Counter; wird in `disconnect()` inkrementiert.
   // Ein laufender `runSync()` snapshot-t den Wert beim Start und checkt
@@ -115,6 +120,7 @@ class SyncService {
         syncId: id,
         lastError: null,
       });
+      await dropSeedSettings();
       this.hookDbWrites();
       await this.runSync();
     } catch (err) {
@@ -137,6 +143,7 @@ class SyncService {
       this.writeUnsubscribe = null;
     }
     this.dirty = false;
+    this.failures = 0;
     disable();
     localStorage.removeItem(LS_ETAG_KEY);
     localStorage.removeItem(LS_SIGNATURE_KEY);
@@ -149,6 +156,9 @@ class SyncService {
       lastSyncedAt: null,
       lastError: null,
     });
+    // Ein Import folgt direkt auf das Trennen: Schreibt gerade noch eine
+    // Sync-Runde in die DB, muss sie vorher fertig sein.
+    await this.applying?.catch(() => {});
   }
 
   async createPairing(): Promise<PairingTicket> {
@@ -173,6 +183,8 @@ class SyncService {
         lastSyncedAt: null,
         lastError: null,
       });
+      await dropSeedSettings();
+      await dropUnusedSeedTypes();
       this.hookDbWrites();
       await this.runSync();
     } catch (err) {
@@ -230,8 +242,9 @@ class SyncService {
         const migrated = await this.migrate(isStale);
         if (!migrated) return;
       }
-      await this.syncOnce(wasDirty);
+      await this.syncOnce(wasDirty, isStale);
       if (isStale()) return;
+      this.failures = 0;
       this.setState({
         status: "idle",
         lastSyncedAt: Date.now(),
@@ -242,8 +255,9 @@ class SyncService {
       if (err instanceof EtagConflictError && !hasLegacySecret()) {
         // Noch einen Versuch: Remote hat sich geändert
         try {
-          await this.syncOnce(wasDirty);
+          await this.syncOnce(wasDirty, isStale);
           if (isStale()) return;
+          this.failures = 0;
           this.setState({
             status: "idle",
             lastSyncedAt: Date.now(),
@@ -252,6 +266,7 @@ class SyncService {
         } catch (retryErr) {
           if (isStale()) return;
           this.dirty = true;
+          this.failures++;
           this.setState({
             status: "error",
             lastError: retryErr instanceof Error ? retryErr.message : String(retryErr),
@@ -259,6 +274,7 @@ class SyncService {
         }
       } else {
         this.dirty = true;
+        this.failures++;
         const isNetwork = err instanceof TypeError && /fetch|network/i.test(err.message);
         this.setState({
           status: isNetwork ? "offline" : "error",
@@ -271,7 +287,9 @@ class SyncService {
       // dirty wieder auf true — dann brauchen wir noch eine Runde.
       // Nach Disconnect (epoch mismatch) nichts mehr scheduln.
       if (!isStale() && this.dirty && this.state.autoSync && this.state.syncId !== null) {
-        this.scheduleDebouncedPush();
+        // Ein dauerhafter Fehler (Datei zu groß, Zugriff verweigert) darf nicht
+        // im 2-Sekunden-Takt gegen den Worker laufen.
+        this.scheduleDebouncedPush(Math.min(DEBOUNCE_WRITE_MS * 2 ** this.failures, MAX_RETRY_MS));
       }
     }
   }
@@ -298,9 +316,10 @@ class SyncService {
     return true;
   }
 
-  private async syncOnce(wasDirty: boolean): Promise<void> {
+  private async syncOnce(wasDirty: boolean, isStale: () => boolean): Promise<void> {
     const prevEtag = localStorage.getItem(LS_ETAG_KEY) ?? undefined;
     const remote = await downloadSyncFile(prevEtag);
+    if (isStale()) return;
 
     const localSnapshot = await buildLocalSnapshot();
 
@@ -309,18 +328,27 @@ class SyncService {
     let remoteEtag = prevEtag;
 
     if (remote === null) {
-      // Keine Remote-Datei — nur pushen, keine Merge nötig
+      // Keine Remote-Datei — nur pushen, keine Merge nötig. Ein alter ETag passt
+      // auf kein Objekt mehr; mit If-Match endete jeder Upload in 412.
+      remoteEtag = undefined;
     } else if (remote === "not-modified") {
       // Remote unverändert — nur lokalen Dirty-Zustand pushen, wenn nötig
     } else {
       remoteEtag = remote.etag;
       const remoteSnap = parseSnapshot(remote.content);
+      if (isStale()) return;
       merged = mergeSnapshots(localSnapshot, remoteSnap);
       mergedFromRemote = true;
     }
 
     if (mergedFromRemote) {
-      await withoutWriteEvents(() => applySnapshot(merged));
+      this.applying = withoutWriteEvents(() => applySnapshot(merged));
+      try {
+        await this.applying;
+      } finally {
+        this.applying = null;
+      }
+      if (isStale()) return;
     }
 
     // Nach Apply neu bauen, damit lokale IDs konsistent sind
@@ -367,12 +395,12 @@ class SyncService {
     });
   }
 
-  private scheduleDebouncedPush(): void {
+  private scheduleDebouncedPush(delay = DEBOUNCE_WRITE_MS): void {
     if (!this.state.autoSync) return;
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     this.debounceTimer = setTimeout(() => {
       void this.runSync();
-    }, DEBOUNCE_WRITE_MS);
+    }, delay);
   }
 
   private clearTimers(): void {

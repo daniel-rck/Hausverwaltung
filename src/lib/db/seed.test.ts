@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "./index";
-import { seedDatabase } from "./seed";
+import { dropSeedSettings, dropUnusedSeedTypes, seedDatabase } from "./seed";
 
 async function wipe() {
   for (const t of db.tables) await t.clear();
@@ -48,5 +48,30 @@ describe("seedDatabase — Messdienst-Kostenarten", () => {
     const countAfterFirst = await db.costTypes.count();
     await seedDatabase();
     expect(await db.costTypes.count()).toBe(countAfterFirst);
+  });
+});
+
+describe("Vorgaben vor dem ersten Sync", () => {
+  it("entfernt nur unveränderte Vorgabe-Einstellungen", async () => {
+    await seedDatabase();
+    await db.settings.put({ key: "messdienstName", value: "Techem" });
+    await dropSeedSettings();
+    expect((await db.settings.toArray()).map((s) => s.key)).toEqual(["messdienstName"]);
+  });
+
+  it("behält Kostenarten und Zählertypen, an denen Daten hängen", async () => {
+    await seedDatabase();
+    const costType = (await db.costTypes.toArray()).find((c) => c.name === "Wasser");
+    const meterType = (await db.meterTypes.toArray()).find((m) => m.name === "Strom");
+    await db.costs.add({
+      propertyId: 1,
+      year: 2025,
+      costTypeId: costType?.id ?? 0,
+      totalAmount: 100,
+    });
+    await db.meters.add({ unitId: 1, meterTypeId: meterType?.id ?? 0, serialNumber: "1" });
+    await dropUnusedSeedTypes();
+    expect((await db.costTypes.toArray()).map((c) => c.name)).toEqual(["Wasser"]);
+    expect((await db.meterTypes.toArray()).map((m) => m.name)).toEqual(["Strom"]);
   });
 });

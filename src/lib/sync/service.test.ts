@@ -122,4 +122,57 @@ describe("syncService.connect → runSync", () => {
     expect(syncService.getState().status).toBe("error");
     expect(syncService.getState().lastError).toMatch(/unbekanntes Format/);
   });
+
+  it("lädt ohne If-Match hoch, wenn das Remote-Objekt verschwunden ist", async () => {
+    localStorage.setItem("hv-sync-etag", "etag-von-frueher");
+    await db.properties.add({ name: "Haus A", address: "", units: 2 });
+
+    await syncService.connect();
+
+    expect(uploadMock.mock.calls[0]?.[1]).toBeUndefined();
+  });
+
+  it("schreibt nach dem Trennen nichts mehr in die DB", async () => {
+    let answer: (file: { content: string; etag: string }) => void = () => {};
+    downloadMock.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const connecting = syncService.connect();
+    await vi.waitFor(() => expect(downloadMock).toHaveBeenCalled());
+
+    // Wie beim Backup-Import: erst trennen, dann den Bestand ersetzen.
+    await syncService.disconnect();
+    answer(
+      remoteSnapshot({
+        properties: [{ syncId: "p-remote", name: "Remote-Haus", address: "", units: 1 }],
+      }),
+    );
+    await connecting;
+
+    expect(await db.properties.count()).toBe(0);
+    expect(uploadMock).not.toHaveBeenCalled();
+  });
+
+  it("streckt die Wiederholungen bei einem dauerhaften Fehler", async () => {
+    const yieldToDb = setTimeout;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      downloadMock.mockRejectedValue(new Error("Sync-Datei zu groß."));
+      const connecting = syncService.connect();
+      for (let second = 0; second < 600; second += 2) {
+        await vi.advanceTimersByTimeAsync(2_000);
+        await new Promise((resolve) => {
+          yieldToDb(resolve, 5);
+        });
+      }
+      await connecting;
+      const attempts = downloadMock.mock.calls.length;
+      expect(attempts).toBeGreaterThan(3);
+      expect(attempts).toBeLessThan(12);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
