@@ -8,6 +8,7 @@ import { StatusBadge } from "../../lib/ui/shared/StatusBadge";
 import { Callout, FormField, Input, useToast } from "../../lib/ui/ui";
 import { currentMonth } from "../../lib/utils/dates";
 import { formatEuro, formatNumber } from "../../lib/utils/format";
+import { buildRentLookup } from "../../lib/utils/rent";
 
 interface RentBenchmarkProps {
   propertyId: number;
@@ -44,6 +45,7 @@ export function RentBenchmark({ propertyId, units, occupancies }: RentBenchmarkP
   const settingsKey = `mietspiegel_${propertyId}`;
 
   const stored = useLiveQuery(() => db.settings.get(settingsKey), [settingsKey]);
+  const rentChanges = useLiveQuery(() => db.rentChanges.toArray());
 
   const [settings, setSettings] = useState<MietspiegelSettings>(DEFAULT_SETTINGS);
   const [initialized, setInitialized] = useState(false);
@@ -77,6 +79,7 @@ export function RentBenchmark({ propertyId, units, occupancies }: RentBenchmarkP
     if (settings.pricePerSqm <= 0) return [];
 
     const now = currentMonth();
+    const rentAt = buildRentLookup(rentChanges ?? []);
 
     return units.map((unit) => {
       const active =
@@ -84,7 +87,7 @@ export function RentBenchmark({ propertyId, units, occupancies }: RentBenchmarkP
           (o) => o.unitId === unit.id && o.from <= now && (o.to === null || o.to >= now),
         ) ?? null;
 
-      const rentCold = active?.rentCold ?? 0;
+      const rentCold = active ? rentAt(active, now) : 0;
       const area = unit.area || 0;
       const rentPerSqm = area > 0 ? rentCold / area : 0;
       const mietspiegelPerSqm = settings.pricePerSqm;
@@ -123,7 +126,7 @@ export function RentBenchmark({ propertyId, units, occupancies }: RentBenchmarkP
         potential,
       };
     });
-  }, [units, occupancies, settings.pricePerSqm]);
+  }, [units, occupancies, rentChanges, settings.pricePerSqm]);
 
   const columns: Column<BenchmarkRow>[] = [
     {
