@@ -11,7 +11,7 @@ import { fireWrite } from "./idb";
 
 type Rec = Record<string, unknown>;
 
-function stampForWrite(store: string, obj: Rec): Rec {
+export function stampForWrite(store: string, obj: Rec): Rec {
   if (!isSyncable(store)) return obj;
   if (!obj.syncId) obj.syncId = crypto.randomUUID();
   if (typeof obj.updatedAt !== "number") obj.updatedAt = Date.now();

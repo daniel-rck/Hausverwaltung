@@ -1,5 +1,8 @@
 import { deflate } from "pako";
+import { getDB } from "./db.ts";
+import { fireWrite } from "./idb";
 import { db } from "./index";
+import { stampForWrite } from "./table";
 
 /**
  * Export-Format-Versionen
@@ -244,15 +247,13 @@ export async function importDatabase(jsonString: string): Promise<void> {
   const isLegacy = major < 2;
   const now = Date.now();
 
-  await db.transaction("rw", db.tables, async () => {
-    for (const store of STORE_NAMES) {
-      const table = db.table(store);
-      await table.clear();
-
-      const records = parsed.data[store];
-      if (!Array.isArray(records) || records.length === 0) continue;
-
-      const sanitized = records
+  const records = new Map<StoreName, Record<string, unknown>[]>();
+  for (const store of STORE_NAMES) {
+    const raw = parsed.data[store];
+    if (!Array.isArray(raw)) continue;
+    records.set(
+      store,
+      raw
         .map((r) => sanitizeRecord(store, r))
         .filter((r): r is Record<string, unknown> => r !== null)
         .map((r) => {
@@ -261,18 +262,35 @@ export async function importDatabase(jsonString: string): Promise<void> {
             if (!r.syncId) r.syncId = crypto.randomUUID();
             if (typeof r.updatedAt !== "number") r.updatedAt = now;
           }
-          return r;
-        });
+          return stampForWrite(store, r);
+        }),
+    );
+  }
 
-      if (sanitized.length > 0) {
-        await table.bulkPut(sanitized);
-      }
+  // Eine echte IDB-Transaktion statt `db.transaction` (dessen Shim kein Rollback
+  // kennt): Scheitert ein Record, bleibt der bisherige Bestand vollständig stehen.
+  const tx = (await getDB()).transaction([...STORE_NAMES, "tombstones"], "readwrite");
+  const writes: Promise<unknown>[] = [];
+  try {
+    for (const store of STORE_NAMES) {
+      const target = tx.objectStore(store);
+      writes.push(target.clear());
+      for (const record of records.get(store) ?? []) writes.push(target.put(record));
     }
-
     // Beim Import alter Backups auch sämtliche Tombstones löschen, sonst
     // werden gerade importierte Records beim nächsten Sync wieder entfernt.
-    await db.tombstones.clear();
-  });
+    writes.push(tx.objectStore("tombstones").clear());
+    await Promise.all([...writes, tx.done]);
+  } catch (err) {
+    try {
+      tx.abort();
+    } catch {
+      // schon durch den fehlgeschlagenen Request abgebrochen
+    }
+    await Promise.allSettled([...writes, tx.done]);
+    throw err;
+  }
+  fireWrite();
 }
 
 export function downloadJson(content: string, filename: string): void {
