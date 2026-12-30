@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { db } from "../db";
+import { db, deleteWithTombstone } from "../db";
 import type { HandoverProtocol } from "../db/schema";
 import { applySnapshot, buildLocalSnapshot, parseSnapshot } from "./snapshot";
 
@@ -343,6 +343,41 @@ describe("applySnapshot — deterministische Kollisionsauflösung", () => {
     expect(payments).toHaveLength(1);
     expect(payments[0]?.syncId).toBe(marchSyncId);
     expect(payments[0]?.month).toBe("2025-04");
+  });
+});
+
+describe("applySnapshot während der Nutzer weiterarbeitet", () => {
+  it("überschreibt keine seit dem Merge gespeicherten Änderungen", async () => {
+    const id = (await db.units.add({
+      propertyId: 1,
+      name: "EG",
+      area: 50,
+      updatedAt: 1000,
+    })) as number;
+    await db.settings.put({ key: "messdienstName", value: "Alt", updatedAt: 1000 }, { raw: true });
+    const merged = await buildLocalSnapshot();
+
+    await db.units.update(id, { area: 55 });
+    await db.settings.put({ key: "messdienstName", value: "Neu" });
+    await applySnapshot(merged);
+
+    expect((await db.units.get(id))?.area).toBe(55);
+    expect((await db.settings.get("messdienstName"))?.value).toBe("Neu");
+  });
+
+  it("holt seit dem Merge gelöschte Records nicht zurück", async () => {
+    const id = (await db.units.add({
+      propertyId: 1,
+      name: "EG",
+      area: 50,
+      updatedAt: 1000,
+    })) as number;
+    const merged = await buildLocalSnapshot();
+
+    await deleteWithTombstone("units", id);
+    await applySnapshot(merged);
+
+    expect(await db.units.count()).toBe(0);
   });
 });
 
