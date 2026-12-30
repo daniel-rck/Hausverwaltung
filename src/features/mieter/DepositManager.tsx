@@ -19,7 +19,9 @@ import {
   type ValidationSchema,
 } from "../../lib/ui/ui";
 import { Landmark, Plus } from "../../lib/ui/ui/icons";
+import { todayIso } from "../../lib/utils/dates";
 import { formatDate, formatEuro } from "../../lib/utils/format";
+import { roundCents } from "../../lib/utils/rent";
 
 interface DepositManagerProps {
   occupancy: Occupancy;
@@ -83,8 +85,8 @@ export function DepositManager({ occupancy }: DepositManagerProps) {
   }, [events]);
 
   // Aktuell gehaltenes Kautionsguthaben (inkl. Zinsen, abzgl. Abzüge/Erstattungen).
-  const balance = totals.paid + totals.interest - totals.deducted - totals.refunded;
-  const remaining = occupancy.deposit - totals.paid;
+  const balance = roundCents(totals.paid + totals.interest - totals.deducted - totals.refunded);
+  const remaining = roundCents(occupancy.deposit - totals.paid);
   const isPaid = remaining <= 0;
 
   // Move-out warning: > 6 months since moveout and balance > 0.
@@ -92,16 +94,12 @@ export function DepositManager({ occupancy }: DepositManagerProps) {
   const moveoutWarning = useMemo(() => {
     if (!occupancy.to || balance <= 0) return null;
 
+    // `to` ist der letzte Mietmonat; die Frist läuft ab dessen letztem Tag.
     const [y = 0, m = 1] = occupancy.to.split("-").map(Number);
-    const deadline = new Date(Date.UTC(y, m - 1 + 6, 1));
+    const deadline = new Date(Date.UTC(y, m + 6, 0)).toISOString().slice(0, 10);
 
-    // oxlint-disable-next-line react/purity -- the move-out deadline is compared against today on purpose
-    const now = new Date();
-    if (now > deadline) {
-      const dd = String(deadline.getUTCDate()).padStart(2, "0");
-      const mm = String(deadline.getUTCMonth() + 1).padStart(2, "0");
-      const yyyy = deadline.getUTCFullYear();
-      return `Kaution muss innerhalb von 6 Monaten nach Auszug (bis ${dd}.${mm}.${yyyy}) abgerechnet werden.`;
+    if (todayIso() > deadline) {
+      return `Kaution muss innerhalb von 6 Monaten nach Auszug (bis ${formatDate(deadline)}) abgerechnet werden.`;
     }
 
     return null;
