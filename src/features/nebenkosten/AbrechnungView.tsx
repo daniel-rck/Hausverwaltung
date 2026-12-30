@@ -12,6 +12,7 @@ import { Skeleton } from "../../lib/ui/ui";
 import { getDistributionShare, getOccupiedMonthsFractional } from "../../lib/utils/calc";
 import { todayIso } from "../../lib/utils/dates";
 import { formatArea, formatDate, formatEuro, formatPercent } from "../../lib/utils/format";
+import { roundCents } from "../../lib/utils/rent";
 
 interface AbrechnungViewProps {
   occupancy: Occupancy;
@@ -51,10 +52,6 @@ const DISTRIBUTION_LABELS: Record<string, string> = {
   messdienst: "Messdienst",
   direct: "Direkt",
 };
-
-function roundCents(value: number): number {
-  return Math.round(value * 100) / 100;
-}
 
 function getOccupiedMonths(occupancy: Occupancy, year: number): number {
   return getOccupiedMonthsFractional(occupancy, year);

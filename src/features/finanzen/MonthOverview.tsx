@@ -19,7 +19,7 @@ import {
 import { Calendar } from "../../lib/ui/ui/icons";
 import { todayIso } from "../../lib/utils/dates";
 import { formatEuro, MONTH_NAMES } from "../../lib/utils/format";
-import { buildRentLookup } from "../../lib/utils/rent";
+import { buildRentLookup, outstandingAmount } from "../../lib/utils/rent";
 
 interface PaymentForm {
   amountCold: number;
@@ -157,7 +157,7 @@ export function MonthOverview({ year }: MonthOverviewProps) {
         let status: CellData["status"];
         if (!isActive) {
           status = "gray";
-        } else if (received >= expected && expected > 0) {
+        } else if (outstandingAmount(expected, received) === 0 && expected > 0) {
           status = "green";
         } else if (received > 0) {
           status = "yellow";
