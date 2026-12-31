@@ -353,6 +353,7 @@ class SyncService {
 
     // Nach Apply neu bauen, damit lokale IDs konsistent sind
     const finalSnap = mergedFromRemote ? await buildLocalSnapshot() : localSnapshot;
+    if (isStale()) return;
     finalSnap.exportedAt = Date.now();
 
     const newSig = snapshotSignature(finalSnap);
@@ -362,6 +363,8 @@ class SyncService {
 
     if (needsPush) {
       const newEtag = await uploadSyncFile(JSON.stringify(finalSnap), remoteEtag);
+      // Während des Uploads getrennt: ETag und Bestand gehören nicht mehr dazu.
+      if (isStale()) return;
       localStorage.setItem(LS_ETAG_KEY, newEtag);
       localStorage.setItem(LS_SIGNATURE_KEY, newSig);
       await this.cleanupOldTombstones();

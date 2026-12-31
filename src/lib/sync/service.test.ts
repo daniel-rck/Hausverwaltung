@@ -155,6 +155,27 @@ describe("syncService.connect → runSync", () => {
     expect(uploadMock).not.toHaveBeenCalled();
   });
 
+  it("lässt nach dem Trennen einen laufenden Upload folgenlos enden", async () => {
+    let finish: (etag: string) => void = () => {};
+    uploadMock.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const connecting = syncService.connect();
+    await vi.waitFor(() => expect(uploadMock).toHaveBeenCalled());
+
+    await syncService.disconnect();
+    // Gehört schon zum importierten Backup, nicht mehr zum Sync.
+    await db.tombstones.put({ syncId: "alt", tableName: "units", deletedAt: 1 });
+    finish("etag-spaet");
+    await connecting;
+
+    expect(localStorage.getItem("hv-sync-etag")).toBeNull();
+    expect(localStorage.getItem("hv-sync-sig")).toBeNull();
+    expect(await db.tombstones.count()).toBe(1);
+  });
+
   it("streckt die Wiederholungen bei einem dauerhaften Fehler", async () => {
     const yieldToDb = setTimeout;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
