@@ -427,8 +427,11 @@ async function findBySyncId(
   return (await tx.objectStore(tableName).index("syncId").get(syncId)) as AnyRecord | undefined;
 }
 
+/** Schreibt eine Tombstone; eine lokal jüngere Löschung behält ihren Zeitpunkt. */
 async function putTombstone(tx: ApplyTx, tombstone: Tombstone): Promise<void> {
   const store = tx.objectStore("tombstones");
+  const current = (await store.get(tombstone.syncId)) as Tombstone | undefined;
+  if (current && current.deletedAt >= tombstone.deletedAt) return;
   await store.put(tombstone);
 }
 

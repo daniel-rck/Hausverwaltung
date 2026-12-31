@@ -409,6 +409,25 @@ describe("applySnapshot während der Nutzer weiterarbeitet", () => {
     }
     expect((await db.payments.get(paymentId))?.amountCold).toBe(777);
   });
+
+  it("behält eine Löschung, die jünger ist als die Tombstone im Snapshot", async () => {
+    const id = (await db.units.add({
+      propertyId: 1,
+      name: "EG",
+      area: 50,
+      updatedAt: 200,
+    })) as number;
+    const syncId = (await db.units.get(id))?.syncId ?? "";
+    await db.tombstones.put({ syncId, tableName: "units", deletedAt: 100 });
+    const merged = await buildLocalSnapshot();
+
+    await db.units.delete(id);
+    await db.tombstones.put({ syncId, tableName: "units", deletedAt: 300 });
+    await applySnapshot(merged);
+
+    expect(await db.units.count()).toBe(0);
+    expect((await db.tombstones.get(syncId))?.deletedAt).toBe(300);
+  });
 });
 
 describe("parseSnapshot", () => {
