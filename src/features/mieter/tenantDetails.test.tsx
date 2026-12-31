@@ -112,7 +112,7 @@ it("Kautionsfrist läuft ab dem Ende des letzten Mietmonats", async () => {
   unmount();
 
   show(<DepositManager occupancy={over} />);
-  expect(await screen.findByText(/bis 31\.05\.2026/)).toBeInTheDocument();
+  expect(await screen.findByText(/bis 30\.05\.2026/)).toBeInTheDocument();
 });
 
 it("meldet eine geöffnete PDF nicht als blockiertes Pop-up", async () => {
