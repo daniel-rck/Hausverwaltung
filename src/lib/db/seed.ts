@@ -94,7 +94,7 @@ export async function dropSeedSettings(): Promise<void> {
 }
 
 /**
- * Entfernt unbenutzte Vorgabe-Kostenarten und -Zählertypen auf einem Gerät, das
+ * Entfernt unbenutzte, unveränderte Vorgabe-Kostenarten und -Zählertypen auf einem Gerät, das
  * sich verknüpft: Jedes Gerät legt sie mit eigenen syncIds an, nach dem Merge
  * stünde sonst jede Kostenart doppelt in der Liste. Ohne Tombstones, die
  * Einträge waren noch auf keinem anderen Gerät.
@@ -106,20 +106,34 @@ export async function dropUnusedSeedTypes(): Promise<void> {
     db.meterTypes.toArray(),
     db.meters.toArray(),
   ]);
-  const unused = (
-    types: { id?: number; name: string }[],
-    defaults: { name: string }[],
+  // sortOrder zählt nicht mit: nachgeseedete Arten hängen hinten an.
+  const unused = <T extends { id?: number; name: string }>(
+    types: T[],
+    defaults: Omit<T, "id">[],
+    payload: (type: Omit<T, "id">) => unknown[],
     usedIds: Set<number>,
   ) => {
-    const names = new Set(defaults.map((d) => d.name));
+    const seeded = new Set(defaults.map((d) => JSON.stringify(payload(d))));
     return types.flatMap((t) =>
-      t.id !== undefined && names.has(t.name) && !usedIds.has(t.id) ? [t.id] : [],
+      t.id !== undefined && seeded.has(JSON.stringify(payload(t))) && !usedIds.has(t.id)
+        ? [t.id]
+        : [],
     );
   };
   await db.costTypes.bulkDelete(
-    unused(costTypes, defaultCostTypes, new Set(costs.map((c) => c.costTypeId))),
+    unused(
+      costTypes,
+      defaultCostTypes,
+      (c) => [c.name, c.distribution, c.category],
+      new Set(costs.map((c) => c.costTypeId)),
+    ),
   );
   await db.meterTypes.bulkDelete(
-    unused(meterTypes, defaultMeterTypes, new Set(meters.map((m) => m.meterTypeId))),
+    unused(
+      meterTypes,
+      defaultMeterTypes,
+      (m) => [m.name, m.unit, m.category],
+      new Set(meters.map((m) => m.meterTypeId)),
+    ),
   );
 }

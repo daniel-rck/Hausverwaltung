@@ -74,4 +74,17 @@ describe("Vorgaben vor dem ersten Sync", () => {
     expect((await db.costTypes.toArray()).map((c) => c.name)).toEqual(["Wasser"]);
     expect((await db.meterTypes.toArray()).map((m) => m.name)).toEqual(["Strom"]);
   });
+
+  it("behält unbenutzte, aber umgestellte Kostenarten und Zählertypen", async () => {
+    await db.costTypes.add({
+      name: "Wasser",
+      distribution: "area",
+      category: "water",
+      sortOrder: 2,
+    });
+    await db.meterTypes.add({ name: "Strom", unit: "MWh", category: "energy" });
+    await dropUnusedSeedTypes();
+    expect(await db.costTypes.count()).toBe(1);
+    expect(await db.meterTypes.count()).toBe(1);
+  });
 });
