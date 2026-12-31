@@ -10,7 +10,7 @@ import { Skeleton } from "../../lib/ui/ui";
 import { CheckCircle2 } from "../../lib/ui/ui/icons";
 import { lastDueMonth } from "../../lib/utils/dates";
 import { formatEuro, formatMonth } from "../../lib/utils/format";
-import { buildRentLookup } from "../../lib/utils/rent";
+import { buildRentLookup, outstandingAmount } from "../../lib/utils/rent";
 
 interface OpenItem {
   id: string;
@@ -94,7 +94,8 @@ export function OpenItems({ year }: OpenItemsProps) {
         const payment = paymentMap.get(`${occ.id}-${month}`);
         const received = payment ? payment.amountCold + payment.amountUtilities : 0;
 
-        if (received < expected) {
+        const difference = outstandingAmount(expected, received);
+        if (difference > 0) {
           result.push({
             id: `${occ.id}-${month}`,
             unit,
@@ -103,7 +104,7 @@ export function OpenItems({ year }: OpenItemsProps) {
             month,
             expected,
             received,
-            difference: expected - received,
+            difference,
             status: received > 0 ? "yellow" : "red",
           });
         }

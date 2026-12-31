@@ -10,7 +10,7 @@ import { Button, Select, Skeleton } from "../../lib/ui/ui";
 import { CheckCircle2, Printer } from "../../lib/ui/ui/icons";
 import { lastDueMonth } from "../../lib/utils/dates";
 import { formatDate, formatEuro, formatMonth } from "../../lib/utils/format";
-import { buildRentLookup } from "../../lib/utils/rent";
+import { buildRentLookup, outstandingAmount } from "../../lib/utils/rent";
 
 type Mahnstufe = 1 | 2 | 3;
 
@@ -188,12 +188,13 @@ export function PaymentReminder({ year }: PaymentReminderProps) {
         const payment = paymentMap.get(`${occ.id}-${month}`);
         const received = payment ? payment.amountCold + payment.amountUtilities : 0;
 
-        if (received < expected) {
+        const difference = outstandingAmount(expected, received);
+        if (difference > 0) {
           overdueMonths.push({
             month,
             expected,
             received,
-            difference: expected - received,
+            difference,
           });
         }
       }

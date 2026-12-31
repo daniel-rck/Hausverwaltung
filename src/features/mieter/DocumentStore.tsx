@@ -142,10 +142,14 @@ export function DocumentStore({ entityType, entityId, title = "Dokumente" }: Doc
       try {
         const blob = dataUrlToBlob(doc.data);
         const url = URL.createObjectURL(blob);
-        const win = window.open(url, "_blank", "noopener,noreferrer");
+        // Ohne "noopener": damit liefert window.open immer null und jede geöffnete
+        // PDF galt als blockiertes Pop-up.
+        const win = window.open(url, "_blank");
         // Nach kurzer Zeit revoken — Blob-URLs leben sonst bis Tab-Close
         setTimeout(() => URL.revokeObjectURL(url), 60_000);
-        if (!win) {
+        if (win) {
+          win.opener = null;
+        } else {
           setError("Pop-up wurde blockiert. Bitte in den Browser-Einstellungen erlauben.");
         }
       } catch (err) {

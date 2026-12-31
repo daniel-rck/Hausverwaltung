@@ -117,6 +117,8 @@ export async function applySnapshot(snapshot: SyncSnapshot): Promise<void> {
         | AnyRecord
         | undefined;
       if (!existing) return;
+      // Nach dem Merge lokal bearbeitet: der Edit gewinnt per LWW.
+      if (updatedAtOf(existing) > ts.deletedAt) return;
       if (ts.tableName === "settings") {
         if (typeof existing.key === "string") {
           await table.delete(existing.key);
@@ -167,7 +169,12 @@ export async function applySnapshot(snapshot: SyncSnapshot): Promise<void> {
           // Settings haben `key` als Primärschlüssel (kein Auto-Inc).
           // `put` upserted nach `key`; falls lokal bereits ein Record mit
           // gleichem `key` existiert, gewinnt der Wert aus dem Snapshot —
-          // der Merge-Layer hat den LWW-Sieger schon ermittelt.
+          // der Merge-Layer hat den LWW-Sieger schon ermittelt. Ausnahme:
+          // Der Nutzer hat seit dem Merge gespeichert.
+          const current = (await db.table(tableName).get(localRecord.key as string)) as
+            | AnyRecord
+            | undefined;
+          if (current && updatedAtOf(current) > updatedAtOf(localRecord)) continue;
           await db.table(tableName).put(localRecord, { raw: true });
           continue;
         }
@@ -178,6 +185,9 @@ export async function applySnapshot(snapshot: SyncSnapshot): Promise<void> {
 
         if (existing?.id !== undefined) {
           const existingId = existing.id as number;
+          // Während Merge und Apply darf weiter bearbeitet werden: ein seither
+          // gespeicherter Stand ist neuer als der aus dem Snapshot.
+          if (updatedAtOf(existing) > updatedAtOf(localRecord)) continue;
           // Ändert der Record seinen natürlichen Schlüssel auf einen, den lokal
           // schon ein anderer Record belegt, würfe das put am Unique-Index.
           const clash = await findUniqueClash(tableName, localRecord, existingId);
@@ -198,6 +208,9 @@ export async function applySnapshot(snapshot: SyncSnapshot): Promise<void> {
           await db.table(tableName).put(localRecord, { raw: true });
           syncIdToLocalId.set(syncId, existingId);
         } else {
+          // Seit dem Merge lokal gelöscht — nicht wieder einfügen.
+          const deleted = await db.tombstones.get(syncId);
+          if (deleted && deleted.deletedAt >= updatedAtOf(localRecord)) continue;
           // Zwei Geräte können offline denselben natürlichen Schlüssel anlegen
           // (z. B. Zahlung für Belegung+Monat). Ein blindes add() würfe dann
           // am Unique-Index — und jeder weitere Sync bräche genauso ab. Statt-
@@ -388,6 +401,10 @@ function topologicalOrder(): readonly string[] {
   ];
 }
 
+function updatedAtOf(record: AnyRecord): number {
+  return (record.updatedAt as number) ?? 0;
+}
+
 /** Unique compound indexes per table (see idb.ts) — natural keys for LWW on clash. */
 const UNIQUE_KEYS: Record<string, { index: string; fields: string[] }> = {
   occupancies: { index: "[unitId+from]", fields: ["unitId", "from"] },
@@ -418,8 +435,8 @@ async function findUniqueClash(
  * tombstonte den jeweils anderen, und der nächste Merge löschte beide.
  */
 function incomingWins(incoming: AnyRecord, local: AnyRecord): boolean {
-  const a = (incoming.updatedAt as number) ?? 0;
-  const b = (local.updatedAt as number) ?? 0;
+  const a = updatedAtOf(incoming);
+  const b = updatedAtOf(local);
   if (a !== b) return a > b;
   return String(incoming.syncId ?? "") > String(local.syncId ?? "");
 }

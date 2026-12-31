@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "../db";
+import { seedDatabase } from "../db/seed";
 import type { SyncState } from "./service";
 import { deriveSyncId } from "./sync-crypto";
 
@@ -141,6 +142,29 @@ describe("encrypted sync", () => {
     for (const secret of ["Haus Geheim", "Nur auf B", "properties", root, code]) {
       expect(sent.includes(secret)).toBe(false);
     }
+  });
+
+  it("keeps the landlord and one set of cost types when a fresh device pairs", async () => {
+    const landlord = { name: "Frau Vermieterin", address: "Weg 1", iban: "DE00", taxId: "" };
+    const a = await newDevice();
+    await seedDatabase();
+    await db.settings.put({ key: "landlord", value: landlord });
+    await a.connect();
+    const { code } = await a.createPairing();
+
+    const b = await newDevice();
+    await seedDatabase(); // opening the dashboard does this
+    // An older version stamped the empty defaults with the current time.
+    await db.settings.put({
+      key: "landlord",
+      value: { name: "", address: "", iban: "", taxId: "" },
+    });
+    await b.claimPairing(code);
+
+    expect((await db.settings.get("landlord"))?.value).toEqual(landlord);
+    const names = (await db.costTypes.toArray()).map((c) => c.name);
+    expect(names).toHaveLength(new Set(names).size);
+    expect(await db.meterTypes.count()).toBe(5);
   });
 
   it("refuses a plain object the server puts in place and keeps local data", async () => {

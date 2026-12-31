@@ -21,6 +21,7 @@ import {
 import { Plus, TrendingUp } from "../../lib/ui/ui/icons";
 import { currentMonth } from "../../lib/utils/dates";
 import { formatEuro, formatMonth } from "../../lib/utils/format";
+import { rentColdAt } from "../../lib/utils/rent";
 import { checkRentIncrease } from "../../lib/utils/rentLaw";
 
 interface RentHistoryProps {
@@ -65,17 +66,24 @@ export function RentHistory({ occupancy, unit }: RentHistoryProps) {
     return rows.sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
   }, [occupancy.id]);
 
+  // `occupancy.rentCold` bleibt nach einer im Voraus erfassten Erhöhung auf dem
+  // alten Wert stehen; maßgeblich ist die Historie (wie beim Monats-Soll).
+  const currentRent = rentColdAt(occupancy, currentMonth(), changes ?? []);
+  const rentBefore = form.effectiveDate
+    ? rentColdAt(occupancy, form.effectiveDate.slice(0, 7), changes ?? [])
+    : currentRent;
+
   const issues = useMemo(() => {
     if (!form.effectiveDate || form.newRentCold <= 0) return [];
     return checkRentIncrease({
       effectiveDate: form.effectiveDate,
       newRentCold: form.newRentCold,
-      oldRentCold: occupancy.rentCold,
+      oldRentCold: rentBefore,
       reason: form.reason,
       occupancyFrom: occupancy.from,
       history: changes ?? [],
     });
-  }, [form, occupancy, changes]);
+  }, [form, occupancy, changes, rentBefore]);
 
   const hasErrors = issues.some((i) => i.level === "error");
   const [overrideErrors, setOverrideErrors] = useState(false);
@@ -96,19 +104,23 @@ export function RentHistory({ occupancy, unit }: RentHistoryProps) {
     }
 
     try {
-      await db.rentChanges.add({
+      const change: RentChange = {
         occupancyId: occId,
         effectiveDate: form.effectiveDate,
-        oldRentCold: occupancy.rentCold,
+        oldRentCold: rentBefore,
         newRentCold: form.newRentCold,
         reason: form.reason,
         notes: form.notes || undefined,
-      });
+      };
+      await db.rentChanges.add(change);
 
       // Zukünftige Erhöhungen erst mit Wirksamkeit übernehmen — bis dahin gilt die
       // bisherige Miete (Monats-Soll kommt ohnehin aus rentColdAt/rentChanges).
-      if (form.effectiveDate.slice(0, 7) <= currentMonth()) {
-        await db.occupancies.update(occId, { rentCold: form.newRentCold });
+      const month = currentMonth();
+      if (form.effectiveDate.slice(0, 7) <= month) {
+        await db.occupancies.update(occId, {
+          rentCold: rentColdAt(occupancy, month, [...(changes ?? []), change]),
+        });
       }
       toast.success("Mieterhöhung gespeichert.");
     } catch (err) {
@@ -196,7 +208,7 @@ export function RentHistory({ occupancy, unit }: RentHistoryProps) {
       <div className="mb-4 p-3 bg-surface-sunken rounded-lg">
         <p className="text-sm text-fg-muted">
           Aktuelle Kaltmiete:{" "}
-          <span className="font-semibold font-mono text-fg">{formatEuro(occupancy.rentCold)}</span>
+          <span className="font-semibold font-mono text-fg">{formatEuro(currentRent)}</span>
         </p>
       </div>
 

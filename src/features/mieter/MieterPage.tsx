@@ -31,7 +31,12 @@ function MieterOverview({
     <div className="space-y-6">
       <UnitList onSelectUnit={onSelectUnit} />
       {units && units.length > 0 && occupancies && (
-        <RentBenchmark propertyId={propertyId} units={units} occupancies={occupancies} />
+        <RentBenchmark
+          key={propertyId}
+          propertyId={propertyId}
+          units={units}
+          occupancies={occupancies}
+        />
       )}
     </div>
   );

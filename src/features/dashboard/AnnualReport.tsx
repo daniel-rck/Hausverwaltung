@@ -8,7 +8,7 @@ import { Button, Select, Skeleton } from "../../lib/ui/ui";
 import { BarChart3, Printer } from "../../lib/ui/ui/icons";
 import { lastDueMonth } from "../../lib/utils/dates";
 import { formatEuro, formatPercent } from "../../lib/utils/format";
-import { buildRentLookup } from "../../lib/utils/rent";
+import { buildRentLookup, outstandingAmount } from "../../lib/utils/rent";
 import { buildYearOptions } from "../../lib/utils/years";
 
 type AnnualReportProps = {
@@ -118,9 +118,10 @@ export function AnnualReport({ propertyId }: AnnualReportProps) {
 
         const expected = rentAt(occ, month) + occ.rentUtilities;
         const received = paymentMap.get(`${occ.id}-${month}`) ?? 0;
-        if (received < expected) {
+        const difference = outstandingAmount(expected, received);
+        if (difference > 0) {
           openCount++;
-          openSum += expected - received;
+          openSum += difference;
         }
       }
     }

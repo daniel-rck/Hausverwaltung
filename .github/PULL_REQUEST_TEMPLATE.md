@@ -31,6 +31,6 @@ Closes #
 - [ ] `bun run typecheck` ist grün
 - [ ] `bun run test:run` ist grün
 - [ ] Doku (README, CHANGELOG, SETUP) bei Bedarf angepasst
-- [ ] Bei DB-Schema-Änderungen: Migration ergänzt und Dexie-Version erhöht
+- [ ] Bei DB-Schema-Änderungen: Migration ergänzt und DB-Version erhöht
 - [ ] Bei Crypto-/Sync-Änderungen: kurze Notiz in `SECURITY.md` geprüft
 - [ ] Screenshots bei UI-Änderungen beigefügt (vorher/nachher)

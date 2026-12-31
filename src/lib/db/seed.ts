@@ -42,6 +42,11 @@ const defaultMeterTypes: Omit<MeterType, "id">[] = [
   { name: "Heizung", unit: "kWh", category: "energy" },
 ];
 
+const defaultSettings: { key: string; value: unknown }[] = [
+  { key: "messdienstName", value: "Messdienstleister" },
+  { key: "landlord", value: { name: "", address: "", iban: "", taxId: "" } },
+];
+
 export async function seedDatabase(): Promise<void> {
   const costTypeCount = await db.costTypes.count();
   if (costTypeCount === 0) {
@@ -66,16 +71,55 @@ export async function seedDatabase(): Promise<void> {
     await db.meterTypes.bulkAdd(defaultMeterTypes);
   }
 
-  const messdienstSetting = await db.settings.get("messdienstName");
-  if (!messdienstSetting) {
-    await db.settings.put({ key: "messdienstName", value: "Messdienstleister" });
+  for (const { key, value } of defaultSettings) {
+    if (await db.settings.get(key)) continue;
+    // updatedAt 0: Ein Vorgabewert darf beim Sync nie gegen einen Eintrag gewinnen,
+    // den der Nutzer auf einem anderen Gerät früher gemacht hat.
+    await db.settings.put({ key, value, updatedAt: 0 }, { raw: true });
   }
+}
 
-  const landlordSetting = await db.settings.get("landlord");
-  if (!landlordSetting) {
-    await db.settings.put({
-      key: "landlord",
-      value: { name: "", address: "", iban: "", taxId: "" },
-    });
+/**
+ * Entfernt unveränderte Vorgabe-Einstellungen vor dem ersten Sync. Ältere
+ * Versionen haben sie mit aktuellem Zeitstempel angelegt; ein frisch geöffnetes
+ * Gerät überschrieb damit die Vermieterdaten der anderen durch leere Felder.
+ */
+export async function dropSeedSettings(): Promise<void> {
+  for (const { key, value } of defaultSettings) {
+    const stored = await db.settings.get(key);
+    if (stored && JSON.stringify(stored.value) === JSON.stringify(value)) {
+      await db.settings.delete(key);
+    }
   }
+}
+
+/**
+ * Entfernt unbenutzte Vorgabe-Kostenarten und -Zählertypen auf einem Gerät, das
+ * sich verknüpft: Jedes Gerät legt sie mit eigenen syncIds an, nach dem Merge
+ * stünde sonst jede Kostenart doppelt in der Liste. Ohne Tombstones, die
+ * Einträge waren noch auf keinem anderen Gerät.
+ */
+export async function dropUnusedSeedTypes(): Promise<void> {
+  const [costTypes, costs, meterTypes, meters] = await Promise.all([
+    db.costTypes.toArray(),
+    db.costs.toArray(),
+    db.meterTypes.toArray(),
+    db.meters.toArray(),
+  ]);
+  const unused = (
+    types: { id?: number; name: string }[],
+    defaults: { name: string }[],
+    usedIds: Set<number>,
+  ) => {
+    const names = new Set(defaults.map((d) => d.name));
+    return types.flatMap((t) =>
+      t.id !== undefined && names.has(t.name) && !usedIds.has(t.id) ? [t.id] : [],
+    );
+  };
+  await db.costTypes.bulkDelete(
+    unused(costTypes, defaultCostTypes, new Set(costs.map((c) => c.costTypeId))),
+  );
+  await db.meterTypes.bulkDelete(
+    unused(meterTypes, defaultMeterTypes, new Set(meters.map((m) => m.meterTypeId))),
+  );
 }

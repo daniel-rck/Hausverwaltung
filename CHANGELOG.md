@@ -31,6 +31,18 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Behoben
 
+- Backup-Import: Scheitert er an einem fehlerhaften Eintrag, bleibt der bisherige
+  Bestand vollständig erhalten (vorher war er dann schon gelöscht).
+- Sync: Während einer Sync-Runde gespeicherte Änderungen und Löschungen gehen nicht
+  mehr verloren; ein frisch verknüpftes Gerät überschreibt die Vermieterdaten nicht
+  mehr durch leere Felder und legt Kostenarten nicht doppelt an; nach dem Trennen
+  wird nichts mehr in den Bestand geschrieben; dauerhafte Fehler werden in
+  wachsenden Abständen statt alle zwei Sekunden wiederholt.
+- Voll bezahlte Monate erscheinen nicht mehr mit 0,00 € als offener Posten.
+- Im Voraus erfasste Mieterhöhungen zählen ab ihrem Datum auch in Miethistorie,
+  §558-Prüfung und Mietspiegel-Vergleich.
+- Die Abrechnungsfrist der Kaution endete einen Monat zu früh; eine geöffnete PDF
+  meldete ein blockiertes Pop-up.
 - Die Datenschutzerklärung nennt jetzt den optionalen Gemini-Scan und nicht
   mehr Google Fonts, das die App nicht mehr lädt.
 - Sync: Bearbeiten von Einheiten, Zählern, Wartungen, Zahlungen und Objekten

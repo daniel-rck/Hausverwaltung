@@ -40,3 +40,17 @@ export function buildRentLookup(
   return (occ, month) =>
     rentColdAt(occ, month, occ.id === undefined ? [] : (byOcc.get(occ.id) ?? []));
 }
+
+/** Rundet einen Geldbetrag auf ganze Cent. */
+export function roundCents(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Offener Betrag eines Monats in ganzen Cent, nie negativ. Ohne Rundung lässt
+ * eine anders aufgeteilte Zahlung einen Rest um 1e-13 € übrig, und ein voll
+ * bezahlter Monat landet mit 0,00 € bei den offenen Posten und in der Mahnung.
+ */
+export function outstandingAmount(expected: number, received: number): number {
+  return Math.max(0, roundCents(expected - received));
+}
