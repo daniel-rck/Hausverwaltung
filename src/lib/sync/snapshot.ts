@@ -176,6 +176,10 @@ async function applyInTx(tx: ApplyTx, snapshot: SyncSnapshot): Promise<void> {
       const syncId = wire.syncId as string;
       if (!syncId) continue;
 
+      // Seit dem Merge lokal gelöscht — nicht wieder einfügen.
+      const deleted = (await tx.objectStore("tombstones").get(syncId)) as Tombstone | undefined;
+      if (deleted && deleted.deletedAt >= updatedAtOf(wire)) continue;
+
       const localRecord = translateRowFromWire(tableName, wire, syncIdToLocalId);
 
       if (tableName === "settings") {
@@ -217,9 +221,6 @@ async function applyInTx(tx: ApplyTx, snapshot: SyncSnapshot): Promise<void> {
         await table.put(stampForWrite(tableName, localRecord));
         syncIdToLocalId.set(syncId, existingId);
       } else {
-        // Seit dem Merge lokal gelöscht — nicht wieder einfügen.
-        const deleted = (await tx.objectStore("tombstones").get(syncId)) as Tombstone | undefined;
-        if (deleted && deleted.deletedAt >= updatedAtOf(wire)) continue;
         // Zwei Geräte können offline denselben natürlichen Schlüssel anlegen
         // (z. B. Zahlung für Belegung+Monat). Ein blindes add() würfe dann
         // am Unique-Index — und jeder weitere Sync bräche genauso ab. Statt-

@@ -428,6 +428,16 @@ describe("applySnapshot während der Nutzer weiterarbeitet", () => {
     expect(await db.units.count()).toBe(0);
     expect((await db.tombstones.get(syncId))?.deletedAt).toBe(300);
   });
+
+  it("holt seit dem Merge gelöschte Einstellungen nicht zurück", async () => {
+    await db.settings.put({ key: "financing_1", value: 1, updatedAt: 1000 }, { raw: true });
+    const merged = await buildLocalSnapshot();
+
+    await deleteWithTombstone("settings", "financing_1");
+    await applySnapshot(merged);
+
+    expect(await db.settings.count()).toBe(0);
+  });
 });
 
 describe("parseSnapshot", () => {
