@@ -94,9 +94,12 @@ export function DepositManager({ occupancy }: DepositManagerProps) {
   const moveoutWarning = useMemo(() => {
     if (!occupancy.to || balance <= 0) return null;
 
-    // `to` ist der letzte Mietmonat; die Frist läuft ab dessen letztem Tag.
+    // `to` ist der letzte Mietmonat; die Frist läuft ab dessen letztem Tag:
+    // 30.11. → 30.05., und wo der Zielmonat kürzer ist, dessen Monatsende.
     const [y = 0, m = 1] = occupancy.to.split("-").map(Number);
-    const deadline = new Date(Date.UTC(y, m + 6, 0)).toISOString().slice(0, 10);
+    const monthEnd = (month: number) => new Date(Date.UTC(y, month, 0)).getUTCDate();
+    const day = Math.min(monthEnd(m), monthEnd(m + 6));
+    const deadline = new Date(Date.UTC(y, m + 5, day)).toISOString().slice(0, 10);
 
     if (todayIso() > deadline) {
       return `Kaution muss innerhalb von 6 Monaten nach Auszug (bis ${formatDate(deadline)}) abgerechnet werden.`;

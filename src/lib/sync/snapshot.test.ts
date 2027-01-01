@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db, deleteWithTombstone } from "../db";
 import type { HandoverProtocol } from "../db/schema";
 import { applySnapshot, buildLocalSnapshot, parseSnapshot } from "./snapshot";
@@ -378,6 +378,65 @@ describe("applySnapshot während der Nutzer weiterarbeitet", () => {
     await applySnapshot(merged);
 
     expect(await db.units.count()).toBe(0);
+  });
+
+  it("verliert keine Eingabe zwischen Vergleich und Schreiben", async () => {
+    const { paymentId } = await seedPaymentScenario();
+    const merged = await buildLocalSnapshot();
+    Object.assign(merged.tables.payments?.[0] ?? {}, { updatedAt: 2000 });
+    const local = await db.payments.get(paymentId);
+    if (!local) throw new Error("Zahlung fehlt");
+    await db.payments.put({ ...local, updatedAt: 1000 }, { raw: true });
+
+    // Die Eingabe fällt genau auf die Suche nach dem natürlichen Schlüssel.
+    let edit: Promise<unknown> | undefined;
+    const original = IDBIndex.prototype.getAll;
+    const spy = vi.spyOn(IDBIndex.prototype, "getAll").mockImplementation(function (
+      this: IDBIndex,
+      ...args
+    ) {
+      const request = original.apply(this, args);
+      if (this.name !== "[occupancyId+month]") return request;
+      edit ??= db.payments.put({ ...local, amountCold: 777, updatedAt: 3000 }, { raw: true });
+      return request;
+    });
+    try {
+      await applySnapshot(merged);
+      expect(edit).toBeDefined();
+      await edit;
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await db.payments.get(paymentId))?.amountCold).toBe(777);
+  });
+
+  it("behält eine Löschung, die jünger ist als die Tombstone im Snapshot", async () => {
+    const id = (await db.units.add({
+      propertyId: 1,
+      name: "EG",
+      area: 50,
+      updatedAt: 200,
+    })) as number;
+    const syncId = (await db.units.get(id))?.syncId ?? "";
+    await db.tombstones.put({ syncId, tableName: "units", deletedAt: 100 });
+    const merged = await buildLocalSnapshot();
+
+    await db.units.delete(id);
+    await db.tombstones.put({ syncId, tableName: "units", deletedAt: 300 });
+    await applySnapshot(merged);
+
+    expect(await db.units.count()).toBe(0);
+    expect((await db.tombstones.get(syncId))?.deletedAt).toBe(300);
+  });
+
+  it("holt seit dem Merge gelöschte Einstellungen nicht zurück", async () => {
+    await db.settings.put({ key: "financing_1", value: 1, updatedAt: 1000 }, { raw: true });
+    const merged = await buildLocalSnapshot();
+
+    await deleteWithTombstone("settings", "financing_1");
+    await applySnapshot(merged);
+
+    expect(await db.settings.count()).toBe(0);
   });
 });
 

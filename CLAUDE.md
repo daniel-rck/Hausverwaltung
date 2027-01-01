@@ -108,9 +108,10 @@ ist grün und die CI prüft es so. Was abweicht und warum:
   (`hv-sync-secret`). Nicht entfernen, solange es solche Installationen gibt: Es
   ist der einzige Weg, der die lesbaren Altdaten vom Server holt.
 
-- **Während einer Sync-Runde wird weiter gearbeitet.** `applySnapshot` vergleicht deshalb vor
-  jedem Schreiben noch einmal mit dem aktuellen `updatedAt` und den Tombstones, und nach jedem
-  `await` in `syncOnce` gilt `isStale()` (getrennt, Backup importiert).
+- **Während einer Sync-Runde wird weiter gearbeitet.** `applySnapshot` läuft deshalb in einer
+  einzigen echten IndexedDB-Transaktion und vergleicht vor jedem Schreiben mit dem aktuellen
+  `updatedAt` und den Tombstones; darin nur auf `tx` warten, nie auf `db.*` oder `fetch`. Nach
+  jedem `await` in `syncOnce` gilt `isStale()` (getrennt, Backup importiert).
 - **Vorgabewerte** (`seed.ts`) tragen `updatedAt: 0` und werden vor dem ersten Sync entfernt,
   sonst überschreibt ein frisches Gerät die Einstellungen der anderen.
 
